@@ -52,7 +52,8 @@ PAYLOAD = "files/"
 
 PRIVATE_PROFILE = ("account_map.json", "manual_inputs.json", "investor_profile.md", "targets.json",
                    "flow_rules.json", "etf_proxies.json", "learning.md", "decision_journal.md")
-JSON_DIRS = ("data/snapshots", "data/instruments", "data/etf_holdings", "data/companies")
+JSON_DIRS = ("data/snapshots", "data/instruments", "data/etf_holdings", "data/companies",
+             "data/price_history")
 TREE_DIRS = ("data/transactions", "journal")          # copied recursively
 RAW_DIR = "data/raw"
 SINGLE_FILES = ("data/runs.jsonl", "data/transactions.jsonl")
@@ -373,7 +374,7 @@ def _run_pfa(root: Path, *args: str, log=print) -> None:
 # --------------------------------------------------------------------------- setup
 
 DIRS = ("data/raw", "data/snapshots", "data/instruments", "data/etf_holdings", "data/companies",
-        "data/transactions", "data/logs", "data/generated", "journal/plans", "dashboards", "exports")
+        "data/price_history", "data/transactions", "data/logs", "data/generated", "journal/plans", "dashboards", "exports")
 
 
 def find_archives(root: Path) -> list[Path]:

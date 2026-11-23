@@ -2,6 +2,7 @@
 
   load-snapshot FILE        validate a canonical snapshot, copy it to data/snapshots/, load into SQLite
   load-instrument FILE...   validate instrument lookups, copy to data/instruments/, load into SQLite
+  prices [--isin I…]        refresh daily price history of held ETFs/funds (justETF), no Finary call
   rebuild                   drop & rebuild the DB from data/snapshots, data/instruments, manual inputs
   setup [--import ARCHIVE] [--yes]   first-run setup on a fresh clone (folders, data import, DB, web build)
   export-data [-o FILE] [--no-raw]   ALL the user's data -> one zip archive (no secrets)
@@ -461,6 +462,25 @@ def _carry_transactions(con, backup: Path | None) -> int:
     return n
 
 
+def cmd_prices(args) -> int:
+    """Refresh daily price history for the held lines of the latest snapshot (no Finary call)."""
+    from . import pricehistory
+    con = db.connect()
+    dates = analytics.snapshot_dates(con)
+    if not dates:
+        raise SystemExit("No snapshot loaded yet. Run `python3 -m pfa sync` first.")
+    as_of = dates[-1]
+    rows = con.execute("SELECT DISTINCT isin FROM holdings WHERE as_of=? AND isin IS NOT NULL "
+                       "AND kind IN ('etf','fund')", (as_of,)).fetchall()
+    isins = [r["isin"] for r in rows if not args.isin or r["isin"] in args.isin]
+    status = pricehistory.refresh(isins, as_of)
+    n = pricehistory.load_into_db(con)
+    for isin, st in sorted(status.items()):
+        print(f"  {isin}  {st}")
+    print(f"{sum(1 for v in status.values() if v == 'ok')}/{len(status)} fetched; {n} histories in the DB")
+    return 0
+
+
 def cmd_rebuild(args) -> int:
     # Transactions are NOT derived from any JSON that rebuild replays (they come from Bankin' CSV
     # exports imported by hand), so dropping the file would silently delete them. Carry them over.
@@ -492,12 +512,14 @@ def cmd_rebuild(args) -> int:
     _load_manual_flows(con)
     from .eulerpool import enrich as _enrich
     n_eh, n_ec = _enrich.replay_from_disk(con)
+    from . import pricehistory as _ph
+    n_ph = _ph.load_into_db(con)
     n_r = runs.replay(con)
     db.load_transactions_jsonl(con, DATA / "transactions.jsonl")      # portable source first…
     _carry_transactions(con, backup)                                 # …then whatever the old file held
     n_tx = con.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
     print(f"rebuilt {DB_PATH.name}: {n_s} snapshots, {n_i} instruments, {n_eh} fund lists, "
-          f"{n_ec} companies, {n_r} runs, {n_tx} transactions")
+          f"{n_ec} companies, {n_ph} price histories, {n_r} runs, {n_tx} transactions")
     return 0
 
 
@@ -643,6 +665,7 @@ def main(argv=None) -> int:
     s = sub.add_parser("load-snapshot"); s.add_argument("file"); s.set_defaults(fn=cmd_load_snapshot)
     s = sub.add_parser("load-instrument"); s.add_argument("files", nargs="+"); s.set_defaults(fn=cmd_load_instrument)
     s = sub.add_parser("rebuild"); s.set_defaults(fn=cmd_rebuild)
+    s = sub.add_parser("prices"); s.add_argument("--isin", nargs="*"); s.set_defaults(fn=cmd_prices)
     s = sub.add_parser("export-data")
     s.add_argument("-o", "--output", help="chemin de l'archive (défaut : exports/pfa-export-<date>.zip)")
     s.add_argument("--no-raw", action="store_true", help="sans les réponses brutes d'API (archive plus légère)")

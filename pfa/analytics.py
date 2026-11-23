@@ -83,6 +83,178 @@ def positions(con, as_of: str) -> list[dict]:
     return out
 
 
+# --------------------------------------------------------------------------- variations per line
+
+# label -> (unit, n) looking back from the valuation date: L7D, LM, L3M, LY
+HORIZONS = {"l7d": ("days", 7), "lm": ("months", 1), "l3m": ("months", 3), "ly": ("months", 12)}
+API_MAX_STALENESS_DAYS = 7      # a price series that stops this long before a date does not cover it
+
+
+def shift_back(d: dt.date, unit: str, n: int) -> dt.date:
+    """`n` days or calendar months before `d` (day clamped to the month's length: 31 Mar - 1 month = 28 Feb)."""
+    if unit == "days":
+        return d - dt.timedelta(days=n)
+    y, m = divmod(d.year * 12 + (d.month - 1) - n, 12)
+    m += 1
+    last = (dt.date(y + (m == 12), m % 12 + 1, 1) - dt.timedelta(days=1)).day
+    return dt.date(y, m, min(d.day, last))
+
+
+def _price_on(series: list[tuple[str, float]], day: str) -> tuple[str, float] | None:
+    """Last close on or before `day`, provided the series covers it (starts before, hasn't ended long before)."""
+    if not series or series[0][0] > day:
+        return None
+    best = None
+    for d, v in series:
+        if d > day:
+            break
+        best = (d, v)
+    if best is None:
+        return None
+    if (dt.date.fromisoformat(day) - dt.date.fromisoformat(best[0])).days > API_MAX_STALENESS_DAYS:
+        return None
+    return best
+
+
+def _interpolate(series: list[tuple[str, float]], day: str) -> tuple[float, str, str] | None:
+    """Linear interpolation at `day` between the two sync points around it. Never extrapolates."""
+    before = after = None
+    for d, v in series:
+        if d <= day:
+            before = (d, v)
+        if d >= day and after is None:
+            after = (d, v)
+    if before is None or after is None:
+        return None
+    (d1, v1), (d2, v2) = before, after
+    if d1 == d2:
+        return v1, d1, d2
+    n1, n2, nt = (dt.date.fromisoformat(x).toordinal() for x in (d1, d2, day))
+    return v1 + (v2 - v1) * (nt - n1) / (n2 - n1), d1, d2
+
+
+def variations(con, as_of: str) -> dict[tuple[str, str], dict]:
+    """Variation of each line over L7D / LM / L3M / LY, keyed by (account_id, key).
+
+    Each horizon is {pct, source, points}:
+      * source 'api'          : price return from a daily series fetched at sync (data/price_history);
+                                points = [close date used for the past, close date used for today]
+      * source 'interpolated' : no price history, so the unit price (value for lines without one) of
+                                the line at the sync snapshots, linearly interpolated at the target
+                                date; points = [snapshot before, snapshot after]. An ESTIMATE.
+      * None                  : not computable (target before the first sync point / series start)
+    Using the unit price rather than the value keeps a purchase from showing up as performance.
+    """
+    prices: dict[str, list[tuple[str, float]]] = defaultdict(list)
+    for r in con.execute("SELECT isin, date, close FROM price_history WHERE date<=? ORDER BY date", (as_of,)):
+        prices[r["isin"]].append((r["date"], r["close"]))
+    snaps: dict[tuple[str, str], list[tuple[str, float]]] = defaultdict(list)
+    for r in con.execute("SELECT as_of, account_id, key, unit_price, quantity, value FROM holdings "
+                         "WHERE as_of<=? ORDER BY as_of", (as_of,)):
+        use_price = r["unit_price"] is not None and (r["quantity"] or 0) > 0
+        snaps[(r["account_id"], r["key"])].append((r["as_of"], r["unit_price"] if use_price else r["value"]))
+    isin_of = {(r["account_id"], r["key"]): r["isin"] for r in con.execute(
+        "SELECT account_id, key, isin FROM holdings WHERE as_of=?", (as_of,))}
+    end = dt.date.fromisoformat(as_of)
+    out: dict[tuple[str, str], dict] = {}
+    for k, series in snaps.items():
+        if k not in isin_of:
+            continue
+        api = prices.get(isin_of[k] or "")
+        row: dict[str, dict | None] = {}
+        for label, (unit, n) in HORIZONS.items():
+            target = shift_back(end, unit, n).isoformat()
+            cell = None
+            if api:
+                now, past = _price_on(api, as_of), _price_on(api, target)
+                if now and past:
+                    cell = {"pct": now[1] / past[1] - 1, "source": "api", "points": [past[0], now[0]]}
+            if cell is None:
+                est = _interpolate(series, target)
+                cur = series[-1][1]
+                if est and est[0]:
+                    cell = {"pct": cur / est[0] - 1, "source": "interpolated", "points": [est[1], est[2]]}
+            row[label] = cell
+        out[k] = row
+    return out
+
+
+# --------------------------------------------------------------------------- time series
+
+TS_BASE_DATE = "2026-01-01"     # every market line is rebased to 100 on this date
+TS_START = "2024-12-01"         # monthly points from here…
+TS_WEEKLY_MONTHS = 3            # …and weekly points over the last 3 months
+
+
+def series_dates(as_of: str) -> list[str]:
+    """One point per month (the 1st) since TS_START, plus one per week over the last 3 months (as_of, as_of-7d…)."""
+    end = dt.date.fromisoformat(as_of)
+    out = set()
+    d = dt.date.fromisoformat(TS_START)
+    while d <= end:
+        out.add(d.isoformat())
+        d = dt.date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    floor = shift_back(end, "months", TS_WEEKLY_MONTHS)
+    d = end
+    while d >= floor:
+        out.add(d.isoformat())
+        d -= dt.timedelta(days=7)
+    return sorted(out)
+
+
+def timeseries(con, as_of: str) -> dict:
+    """Series for the Patrimoine charts.
+
+    market : lines with a daily price history (API), as an index = 100 on TS_BASE_DATE (or on the first
+             available point when the history starts later: `base_date_used` says which), one entry per ISIN
+    synced : every other line, its value in euros at each sync snapshot (no API: one point per sync)
+    """
+    prices: dict[str, list[tuple[str, float]]] = defaultdict(list)
+    for r in con.execute("SELECT isin, date, close FROM price_history WHERE date<=? ORDER BY date", (as_of,)):
+        prices[r["isin"]].append((r["date"], r["close"]))
+    held = con.execute("SELECT isin, name, account_id, key, kind, value FROM holdings WHERE as_of=? "
+                       "ORDER BY value DESC", (as_of,)).fetchall()
+    dates = series_dates(as_of)
+    market, in_market = [], set()
+    for r in held:
+        isin = r["isin"]
+        if not isin or isin in in_market or len(prices.get(isin, [])) < 2:
+            continue
+        in_market.add(isin)
+        api = prices[isin]
+        at_base = _price_on(api, TS_BASE_DATE)
+        base = at_base or api[0]
+        pts = []
+        for d in dates:
+            px = _price_on(api, d)
+            if px:
+                pts.append([d, px[1] / base[1] * 100])
+        market.append({"isin": isin, "name": r["name"], "base_date_used": TS_BASE_DATE if at_base else base[0], "points": pts})
+    market.sort(key=lambda m: m["isin"])
+
+    lines: dict[tuple[str, str], dict] = {}
+    for r in con.execute("SELECT h.as_of, h.account_id, h.key, h.isin, h.name, h.kind, h.value, a.envelope "
+                         "FROM holdings h JOIN accounts a ON a.id=h.account_id WHERE h.as_of<=? "
+                         "ORDER BY h.as_of", (as_of,)):
+        k = (r["account_id"], r["key"])
+        e = lines.setdefault(k, {"account_id": k[0], "key": k[1], "name": r["name"], "kind": r["kind"],
+                                 "envelope": r["envelope"], "isin": r["isin"], "points": []})
+        e["points"].append([r["as_of"], r["value"]])
+    current = {(r["account_id"], r["key"]) for r in held}
+    synced = [e for k, e in lines.items()
+              if k in current and e["isin"] not in in_market and any(p[1] > 0 for p in e["points"])]
+    for e in synced:
+        e.pop("isin")
+    synced.sort(key=lambda e: (-e["points"][-1][1], e["account_id"], e["key"]))
+    return {"base_date": TS_BASE_DATE, "market": market, "synced": synced}
+
+
+def price_series(con, isin: str, as_of: str) -> list[list]:
+    """Daily closes stored for one ISIN, up to `as_of` (the instrument page's unit-price curve)."""
+    return [[r["date"], r["close"]] for r in con.execute(
+        "SELECT date, close FROM price_history WHERE isin=? AND date<=? ORDER BY date", (isin, as_of))]
+
+
 def _asset_classes(p) -> tuple[dict[str, float], bool]:
     """Return ({asset_class: share}, assumed?)."""
     b = p["breakdowns"].get("asset_class")
@@ -319,6 +491,7 @@ def instrument_view(con, isin: str, as_of: str | None = None) -> dict | None:
         },
         "composition": composition,
         "history": hist,
+        "price_series": price_series(con, isin, as_of),
     }
 
 
@@ -566,8 +739,10 @@ def report(con, as_of: str | None = None) -> dict:
     total = expo["total_value"]
     prev_total = con.execute("SELECT total_value FROM snapshots WHERE as_of=?", (prev[-1],)).fetchone()[0] if prev else None
     pos = positions(con, as_of)
+    var = variations(con, as_of)
     for p in pos:
         p.pop("breakdowns", None)
+        p["variations"] = var.get((p["account_id"], p["key"]))
     return {
         "as_of": as_of,
         "previous_as_of": prev[-1] if prev else None,
@@ -587,5 +762,6 @@ def report(con, as_of: str | None = None) -> dict:
         "returns": returns(con, as_of),
         "envelope_checks": envelope_checks(con, as_of),
         "history": history(con),
+        "timeseries": timeseries(con, as_of),
         "rules_verified_on": rules.VERIFIED_ON,
     }

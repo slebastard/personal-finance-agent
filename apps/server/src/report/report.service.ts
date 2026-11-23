@@ -5,6 +5,8 @@ import type { AccountDto, BucketRow, Envelope, HoldingKind, InstrumentDto, Posit
 import { ReportRepository, HoldingRow } from './report.repository';
 import { ReferenceService } from '../reference/reference.service';
 import { Taxonomy } from './taxonomy';
+import { lineVariations, type Series } from './variations';
+import { buildTimeseries } from './timeseries';
 import { round2, share } from '../common/money';
 import { notFound } from '../common/http-error.filter';
 
@@ -315,6 +317,7 @@ export class ReportService {
         asOf: h.as_of, value: round2(h.value), quantity: h.quantity,
         unitPrice: h.quantity ? Math.round((round2(h.value) / h.quantity) * 1e4) / 1e4 : null,
       })),
+      priceSeries: this.repo.priceSeries(isin, asOf),
     };
   }
 
@@ -365,13 +368,38 @@ export class ReportService {
     return out;
   }
 
+  /** L7D/LM/L3M/LY per line, keyed `accountId\0key` (mirror of analytics.variations). */
+  private variations(asOf: string) {
+    const api = this.repo.priceHistory(asOf);
+    const snaps = new Map<string, Series>();
+    for (const r of this.repo.holdingsUpTo(asOf)) {
+      const k = `${r.account_id}\u0000${r.key}`;
+      const usePrice = r.unit_price !== null && (r.quantity ?? 0) > 0;
+      if (!snaps.has(k)) snaps.set(k, []);
+      snaps.get(k)!.push([r.as_of, usePrice ? r.unit_price! : r.value]);
+    }
+    const out = new Map<string, ReturnType<typeof lineVariations>>();
+    for (const r of this.repo.holdings(asOf)) {
+      const k = `${r.account_id}\u0000${r.key}`;
+      out.set(k, lineVariations(asOf, snaps.get(k) ?? [], r.isin ? api.get(r.isin) : undefined));
+    }
+    return out;
+  }
+
+  private timeseries(asOf: string): ReportDto['timeseries'] {
+    return buildTimeseries(asOf, this.repo.holdings(asOf), this.repo.lineRows(asOf),
+                           this.repo.priceHistory(asOf));
+  }
+
   report(asOfParam?: string): ReportDto {
     const asOf = this.resolveAsOf(asOfParam);
     const dates = this.repo.snapshotDates();
     const previous = dates.filter((d) => d < asOf).at(-1) ?? null;
     const exposure = this.exposure(asOf);
     const prevTotal = previous ? this.repo.snapshotTotal(previous) : null;
-    const positions = this.positions(asOf).map(({ breakdowns, ...p }) => p);
+    const variations = this.variations(asOf);
+    const positions = this.positions(asOf).map(({ breakdowns, ...p }) => (
+      { ...p, variations: variations.get(`${p.accountId}\u0000${p.key}`) ?? null }));
 
     return {
       asOf, previousAsOf: previous,
@@ -393,6 +421,7 @@ export class ReportService {
       perimeterChanges: this.perimeterChanges(asOf, previous),
       receivables: this.receivables(asOf, exposure.totalValue),
       history: this.repo.history().map((h) => ({ asOf: h.as_of, total: h.total_value })),
+      timeseries: this.timeseries(asOf),
     };
   }
 }

@@ -164,6 +164,8 @@ def run_sync(*, dry_run: bool = False, force: bool = False, dashboard: bool = Tr
         log(f"  chargé : {run['accounts_n']} comptes, "
             f"{sum(len(a['holdings']) for a in doc['accounts'])} lignes")
 
+        _refresh_prices(con, doc, as_of, log)
+
         runs.append(run)
 
         if dashboard:
@@ -187,6 +189,21 @@ def run_sync(*, dry_run: bool = False, force: bool = False, dashboard: bool = Tr
         return 1
     finally:
         log.close()
+
+
+def _refresh_prices(con, doc: dict, as_of: str, log) -> None:
+    """Daily price history for the held ETFs/funds (justETF). Best effort: never fails the sync.
+    Lines without history get interpolated variations from the snapshots, flagged as such."""
+    try:
+        from . import pricehistory
+        isins = pricehistory.held_isins(doc)
+        status = pricehistory.refresh(isins, as_of, log)
+        n = pricehistory.load_into_db(con)
+        ok = sum(1 for v in status.values() if v == "ok")
+        log(f"  historique de cours : {ok}/{len(status)} lignes via justETF ; "
+            f"{len(status) - ok} sans cours (variations interpolées entre synchronisations)")
+    except Exception as e:                        # noqa: BLE001 — see docstring
+        log(f"  ⚠ historique de cours ignoré : {type(e).__name__}: {e}")
 
 
 def auth_login() -> int:

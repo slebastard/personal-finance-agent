@@ -57,6 +57,7 @@ data/raw/YYYY-MM-DD/           raw Finary responses, verbatim — REST /v1/* + M
                                history API, so a payload not kept here is gone for good.
 data/snapshots/YYYY-MM-DD.json canonical snapshot (validated) — source of truth for history
 data/instruments/<ISIN>.json   instrument look-ups (composition, fees, sources)
+data/price_history/<ISIN>.json daily closes (justETF, EUR, price return) fetched by `pfa sync`; feeds L7D/LM/L3M/LY
 data/etf_holdings/<ISIN>.json  top-N constituents of a held fund (Eulerpool; via a physical twin when the fund is synthetic)
 data/companies/<ISIN>.json     normalised company health record (Eulerpool, vendor data, units/sentinels fixed at ingestion)
 profile/etf_proxies.json       held fund -> ETF whose lines stand in for it (+ stable colour slot). NOT committed
@@ -81,6 +82,7 @@ python3 -m pfa sync                      # fetch Finary -> raw -> map -> reconci
 python3 -m pfa runs                      # run history: status, totals, reconciliation gap
 python3 -m pfa load-snapshot data/snapshots/2026-10-10.json
 python3 -m pfa load-instrument data/instruments/IE00B4L5Y983.json
+python3 -m pfa prices [--isin I…]        # refresh price history of held ETFs/funds only (no Finary call)
 python3 -m pfa gaps                      # ISINs needing a /lookup (missing or > 120 days old)
 python3 -m pfa report [--json|--section exposure]
 python3 -m pfa dashboard --open
@@ -125,6 +127,14 @@ Typical session: `pfa sync` → `/lookup` (if gaps) → `/review` or `/advise`.
   entered or left between two snapshots, with their last balance. Closures are declared in
   `profile/manual_inputs.json → closed_accounts`; an undeclared departure is a suspected broken sync.
   Always net the perimeter effect out of Δ before commenting on it.
+- **Line variations (L7D / LM / L3M / LY)** — `report.positions[].variations`. Source `api` = price return from
+  `data/price_history` (justETF, dividends excluded). Source `interpolated` = no price history for the line, so the
+  unit price at the sync snapshots is linearly interpolated at the target date: an ESTIMATE, flagged ⚠ in the UI.
+  Never extrapolated: a target date before the first sync point is `null`. Fetch failures never fail a sync.
+- **Time series** — `report.timeseries` (+ `history` for the total, + `instrument.price_series`). `market` = lines with a
+  price history, indexed to 100 on 2026-01-01, one point per month since 2024-12 plus one per week over the last 3
+  months; `synced` = every other line, its € value at each sync (one point per sync, purchases/withdrawals included).
+  The total-value curve is built from syncs: a closed account shows as a jump, not a performance.
 - Returns: unrealized P&L vs cost basis (from Finary) + money-weighted return (XIRR) between snapshots,
   using deposits in `profile/manual_inputs.json → cash_flows`. Without deposits recorded, period
   returns include contributions — say so.

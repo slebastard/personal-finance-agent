@@ -34,6 +34,40 @@ export class ReportRepository {
       'SELECT date, amount FROM transactions WHERE id=?', id) ?? null;
   }
 
+  /** Daily closes fetched at sync time, per ISIN, up to `asOf`. */
+  priceHistory(asOf: string): Map<string, [string, number][]> {
+    const out = new Map<string, [string, number][]>();
+    for (const r of this.sqlite.all<{ isin: string; date: string; close: number }>(
+      'SELECT isin, date, close FROM price_history WHERE date<=? ORDER BY date', asOf)) {
+      if (!out.has(r.isin)) out.set(r.isin, []);
+      out.get(r.isin)!.push([r.date, r.close]);
+    }
+    return out;
+  }
+
+  /** Every holding row up to `asOf`, oldest first: the interpolation fallback reads these. */
+  holdingsUpTo(asOf: string): { as_of: string; account_id: string; key: string;
+    unit_price: number | null; quantity: number | null; value: number }[] {
+    return this.sqlite.all(
+      'SELECT as_of, account_id, key, unit_price, quantity, value FROM holdings '
+      + 'WHERE as_of<=? ORDER BY as_of', asOf);
+  }
+
+  /** Daily closes of one ISIN up to `asOf`, oldest first. */
+  priceSeries(isin: string, asOf: string): [string, number][] {
+    return this.sqlite.all<{ date: string; close: number }>(
+      'SELECT date, close FROM price_history WHERE isin=? AND date<=? ORDER BY date', isin, asOf)
+      .map((r) => [r.date, r.close]);
+  }
+
+  /** Every holding row up to `asOf` with its envelope, oldest first (per-sync series). */
+  lineRows(asOf: string): { as_of: string; account_id: string; key: string; isin: string | null;
+    name: string; kind: string; value: number; envelope: string }[] {
+    return this.sqlite.all(
+      'SELECT h.as_of, h.account_id, h.key, h.isin, h.name, h.kind, h.value, a.envelope '
+      + 'FROM holdings h JOIN accounts a ON a.id=h.account_id WHERE h.as_of<=? ORDER BY h.as_of', asOf);
+  }
+
   snapshotTotal(asOf: string): number | null {
     const r = this.sqlite.get<{ total_value: number }>(
       'SELECT total_value FROM snapshots WHERE as_of=?', asOf);

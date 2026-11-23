@@ -140,6 +140,43 @@ describe.skipIf(!hasDb)('report parity', () => {
       .toBeLessThanOrEqual(FRACTION_TOLERANCE);
   });
 
+  it('agrees on every line variation (L7D / LM / L3M / LY), value and source', async () => {
+    const got = await get();
+    const mine = new Map(got.positions.map((p: any) => [`${p.accountId}|${p.key}`, p]));
+    expect(got.positions.length).toBe(expected.positions.length);
+    for (const e of expected.positions) {
+      const g: any = mine.get(`${e.account_id}|${e.key}`);
+      expect(g, `ligne ${e.name} manquante`).toBeDefined();
+      for (const h of ['l7d', 'lm', 'l3m', 'ly']) {
+        const want = e.variations?.[h] ?? null;
+        const have = g.variations?.[h] ?? null;
+        if (want === null) { expect(have, `${e.name} ${h}`).toBeNull(); continue; }
+        expect(have, `${e.name} ${h}`).not.toBeNull();
+        expect(have.source).toBe(want.source);
+        expect(have.points).toEqual(want.points);
+        expect(Math.abs(have.pct - want.pct)).toBeLessThanOrEqual(FRACTION_TOLERANCE);
+      }
+    }
+  });
+
+  it('agrees on the Patrimoine time series: market index lines and per-sync lines', async () => {
+    const got = (await get()).timeseries;
+    const want = expected.timeseries;
+    expect(got.baseDate).toBe(want.base_date);
+    const pointsMatch = (a: [string, number][], b: [string, number][], tol: number) => {
+      expect(a.map((p) => p[0])).toEqual(b.map((p) => p[0]));
+      a.forEach((p, i) => expect(Math.abs(p[1] - b[i]![1])).toBeLessThanOrEqual(tol));
+    };
+    expect(got.market.map((m: any) => m.isin)).toEqual(want.market.map((m: any) => m.isin));
+    got.market.forEach((m: any, i: number) => {
+      expect(m.baseDateUsed).toBe(want.market[i].base_date_used);
+      pointsMatch(m.points, want.market[i].points, 1e-6);
+    });
+    expect(got.synced.map((s: any) => [s.accountId, s.key]))
+      .toEqual(want.synced.map((s: any) => [s.account_id, s.key]));
+    got.synced.forEach((s: any, i: number) => pointsMatch(s.points, want.synced[i].points, EUR_TOLERANCE));
+  });
+
   it('agrees that a closed account left the perimeter', async () => {
     const got = await get();
     expect(got.perimeterChanges.gone.map((g) => g.id).sort())
@@ -192,6 +229,8 @@ describe.skipIf(!hasDb)('instrument page parity', () => {
       rowsMatch(got.composition.sector, exp.composition.sector);
       expect(got.history.map((h: any) => h.asOf)).toEqual(exp.history.map((h: any) => h.as_of));
       got.history.forEach((h: any, i: number) => near(h.value, exp.history[i].value, EUR_TOLERANCE));
+      expect(got.priceSeries.map((x: any) => x[0])).toEqual(exp.price_series.map((x: any) => x[0]));
+      got.priceSeries.forEach((x: any, i: number) => near(x[1], exp.price_series[i][1], FRACTION_TOLERANCE));
       expect(got.performance).toEqual(exp.performance);
       expect(got.sources.map((x: any) => x.url)).toEqual(exp.sources.map((x: any) => x.url));
       expect(got.peaEligible).toBe(exp.pea_eligible);

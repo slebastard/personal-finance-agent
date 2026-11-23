@@ -9,10 +9,12 @@ import {
 } from '../api/format';
 import { Chart } from '../charts/Chart';
 import { palette } from '../charts/theme';
+import { indexOption, syncedOption, totalOption } from '../charts/timeseries';
 import { tickSeries } from '../charts/ticks';
 import { Card, TableTwin, Tile } from '../components/ui';
 import { LookthroughBlock } from '../components/LookthroughBlock';
 import { Delta, Figure } from '../components/Delta';
+import { Variation } from '../components/Variation';
 import { isSectionId } from '../layout/portfolioSections';
 import type { BucketRow } from '@pfa/contracts';
 
@@ -108,6 +110,8 @@ export default function Portfolio() {
   if (error) return <Card title="Erreur"><p className="note">{String(error)}</p></Card>;
   if (!data) return <p className="cap">{isLoading ? 'Chargement…' : null}</p>;
 
+  // an API built before the time series existed has no `timeseries`: degrade, don't blank the page
+  const ts = data.timeseries ?? { baseDate: '', market: [], synced: [] };
   const ex = data.exposure;
   const invested = data.positions.filter((p) => p.kind !== 'cash')
     .reduce((s, p) => s + p.value, 0);
@@ -132,6 +136,13 @@ export default function Portfolio() {
         </div>
         <div className="sub">Source : Finary (lecture seule) · décompositions : Boursorama / justETF</div>
       </header>
+
+      <Card title="Évolution de la valeur totale"
+            caption="Un point par synchronisation Finary · un saut peut venir d'un changement de périmètre (compte clos), pas d'une performance">
+        {data.history.length >= 2
+          ? <Chart option={totalOption(data.history)} height={240} ariaLabel="Valeur totale à chaque synchronisation" />
+          : <p className="note">Un seul snapshot : pas encore de courbe.</p>}
+      </Card>
 
       {data.perimeterChanges.note && (
         <Card title="Changement de périmètre"
@@ -225,13 +236,18 @@ export default function Portfolio() {
 
       <section id="lignes" className="stack" style={SCROLL_MARGIN}>
         <h2 className="section">Détail lignes</h2>
-        <Card caption={`${data.positions.length} lignes`}
+        <Card caption={`${data.positions.length} lignes · variations : cours justETF, ou ⚠ estimation interpolée entre synchronisations`}
               wide>
           <div style={{ overflowX: 'auto' }}>
             <table className="tbl">
               <thead><tr>
                 <th>Ligne</th><th>Enveloppe</th><th className="n">Valeur</th><th className="n">Poids</th>
-                <th className="n">+/− latente</th><th className="n">%</th><th className="n">TER</th>
+                <th className="n">+/− latente</th><th className="n">%</th>
+                <th className="n" title="Variation sur 7 jours">L7D</th>
+                <th className="n" title="Variation sur 1 mois">LM</th>
+                <th className="n" title="Variation sur 3 mois">L3M</th>
+                <th className="n" title="Variation sur 1 an">LY</th>
+                <th className="n">TER</th>
               </tr></thead>
               <tbody>{data.positions.map((p) => (
                 <tr key={p.key}>
@@ -244,11 +260,39 @@ export default function Portfolio() {
                   <td className="n">{pct(p.weight)}</td>
                   <td className={`n ${signCls(p.pnl)}`}>{eur(p.pnl)}</td>
                   <td className={`n ${signCls(p.pnlPct)}`}>{pct(p.pnlPct, 1, true)}</td>
-                          <td className="n">{pct(p.ter, 2)}</td>
+                  <Variation cell={p.variations?.l7d} />
+                  <Variation cell={p.variations?.lm} />
+                  <Variation cell={p.variations?.l3m} />
+                  <Variation cell={p.variations?.ly} />
+                  <td className="n">{pct(p.ter, 2)}</td>
                 </tr>))}</tbody>
             </table>
           </div>
         </Card>
+        {ts.market.length > 0 && (
+          <Card title="Évolution des lignes cotées"
+                caption={`Base 100 au ${ts.baseDate} · cours justETF (dividendes exclus) · un point par mois depuis décembre 2024, un par semaine sur les 3 derniers mois`}
+                wide>
+            <Chart option={indexOption(ts.market)} height={360}
+                   ariaLabel="Évolution des lignes cotées, base 100" />
+            {ts.market.some((m) => m.baseDateUsed !== ts.baseDate) && (
+              <p className="cap">Historique plus court que la base : {ts.market
+                .filter((m) => m.baseDateUsed !== ts.baseDate)
+                .map((m) => `${m.name} (base 100 au ${m.baseDateUsed})`).join(', ')}.</p>)}
+          </Card>)}
+        {ts.synced.length > 0 && (
+          <Card title="Évolution aux synchronisations"
+                caption="Lignes sans cours via API (fonds, liquidités, fonds en euros) · valeur en euros, un point par synchronisation — achats et retraits inclus"
+                wide>
+            <div className="grid2">
+              {ts.synced.map((l) => (
+                <div key={`${l.accountId}|${l.key}`}>
+                  <div className="cap" style={{ marginBottom: 2 }}>
+                    <b>{l.name}</b> · {ENVELOPE_LABELS[l.envelope] ?? l.envelope}</div>
+                  <Chart option={syncedOption(l.points)} height={130} ariaLabel={`Valeur de ${l.name}`} />
+                </div>))}
+            </div>
+          </Card>)}
       </section>
 
       <section id="societes" className="stack" style={SCROLL_MARGIN}>

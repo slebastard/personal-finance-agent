@@ -90,6 +90,11 @@ CREATE TABLE IF NOT EXISTS companies (
   data TEXT NOT NULL,                 -- the data/companies/<ISIN>.json document
   run_id TEXT REFERENCES runs(run_id)
 );
+-- daily closes fetched at sync time (data/price_history/*.json is the replayable source)
+CREATE TABLE IF NOT EXISTS price_history (
+  isin TEXT, date TEXT, close REAL, source TEXT,
+  PRIMARY KEY (isin, date)
+);
 CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions(date);
 CREATE INDEX IF NOT EXISTS idx_tx_flow ON transactions(flow);
 CREATE INDEX IF NOT EXISTS idx_tx_run ON transactions(run_id);

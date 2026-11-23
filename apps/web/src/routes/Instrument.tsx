@@ -12,6 +12,7 @@ import { Chart } from '../charts/Chart';
 import { Figure } from '../components/Delta';
 import { palette, withAlpha, echarts } from '../charts/theme';
 import { tickSeries } from '../charts/ticks';
+import { priceAndValueOption } from '../charts/timeseries';
 import { Card, Segmented, TableTwin, Tile } from '../components/ui';
 import { FundCompanies } from '../components/FundCompanies';
 import { LearnPrompts } from '../components/LearnPrompts';
@@ -232,9 +233,14 @@ export default function Instrument() {
           </>) : <p className="note">Aucune performance publiée dans la fiche.</p>}
         </Card>
 
-        <Card title="Évolution de ma valeur"
-              caption="Un point par snapshot Finary — la courbe se remplit à chaque pfa sync">
-          {d.history.length >= 2 ? (
+        <Card title={d.priceSeries.length >= 2 ? 'Cours et valeur détenue' : 'Évolution de ma valeur'}
+              caption={d.priceSeries.length >= 2
+                ? 'Gauche : cours unitaire (justETF, dividendes exclus) · droite : ma valeur, un point par snapshot Finary'
+                : 'Un point par snapshot Finary — la courbe se remplit à chaque pfa sync'}>
+          {d.priceSeries.length >= 2 ? (
+            <Chart option={priceAndValueOption(d.priceSeries, d.history)} height={300}
+                   ariaLabel="Cours unitaire et valeur détenue" />
+          ) : d.history.length >= 2 ? (
             <Chart option={historyChart(d.history)} height={220} ariaLabel="Évolution de ma valeur" />
           ) : (
             <p className="note">Un seul snapshot : pas encore de courbe.</p>)}

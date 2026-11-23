@@ -29,12 +29,38 @@ export interface MetaDto {
   userName: string | null;
 }
 
+/**
+ * Variation of one line over a horizon. `api` = price return from a daily series (points = the two
+ * close dates used); `interpolated` = estimate between the two sync snapshots in `points`.
+ */
+export interface VariationCell {
+  pct: number; source: 'api' | 'interpolated'; points: [string, string];
+}
+/** L7D / LM / L3M / LY; null = not computable (target date before the first data point). */
+export interface VariationsDto {
+  l7d: VariationCell | null; lm: VariationCell | null; l3m: VariationCell | null; ly: VariationCell | null;
+}
+
+/**
+ * Series behind the Patrimoine charts. `market` = lines with a daily price history, as an index = 100
+ * on `baseDate` (or on `baseDateUsed` when the history starts later). `synced` = every other line, its
+ * value in euros at each synchronisation (no API for it: one point per sync).
+ */
+export interface TimeseriesDto {
+  baseDate: string;
+  market: { isin: string; name: string; baseDateUsed: string; points: [string, number][] }[];
+  synced: { accountId: string; key: string; name: string; kind: HoldingKind; envelope: Envelope;
+            points: [string, number][] }[];
+}
+
 export interface PositionDto {
   key: string; accountId: string; accountName: string; envelope: Envelope;
   institution: string; isin: string | null; name: string; kind: HoldingKind;
   quantity: number | null; unitPrice: number | null; value: number;
   costBasis: number | null; pnl: number | null; pnlPct: number | null;
   weight: number; ter: number | null; hasInstrumentData: boolean;
+  /** Only set on the report's positions; null for a line unknown at every earlier sync. */
+  variations?: VariationsDto | null;
 }
 
 export interface AccountDto {
@@ -72,6 +98,7 @@ export interface ReportDto {
   perimeterChanges: PerimeterChangeDto;
   receivables: ReceivablesDto;
   history: { asOf: string; total: number }[];
+  timeseries: TimeseriesDto;
 }
 
 /** One row of a fund's own composition: weight in the fund, and euros that represents for me. */
@@ -102,6 +129,8 @@ export interface InstrumentDto {
     portfolioSector: { bucket: string; pct: number }[];
   };
   history: { asOf: string; value: number; quantity: number | null; unitPrice: number | null }[];
+  /** Daily closes from the price API (EUR, dividends excluded); empty when the line has none. */
+  priceSeries: [string, number][];
 }
 
 /** Money handed over that comes back (rental deposit). Shown BESIDE the Finary total, never in it. */
