@@ -3,6 +3,7 @@ import type { FlowNature, FlowsDto, SavingsCapacityDto, TransactionDto } from '@
 import { FLOW_NATURES } from '@pfa/contracts';
 import { FlowsRepository, TxRow } from './flows.repository';
 import { round2, roundHalfEven } from '../common/money';
+import { detectSubscriptions } from './subscriptions';
 
 const MS_PER_MONTH = 30.44;
 const TOP_CATEGORIES = 7;            // the palette has 8 categorical hues: 7 + one folded "other"
@@ -19,6 +20,12 @@ export class FlowsService {
   constructor(private readonly repo: FlowsRepository) {}
 
   range() { return this.repo.range(); }
+
+  /** Whole-history detection, dated at the last transaction. */
+  subscriptions() {
+    const r = this.repo.range();
+    return r ? detectSubscriptions(this.repo.spending(), r.to) : null;
+  }
 
   toDto(r: TxRow): TransactionDto {
     return {

@@ -205,5 +205,52 @@ class StackedSpending(unittest.TestCase):
 
 
 
+class Subscriptions(unittest.TestCase):
+    @staticmethod
+    def _tx(label, date, amount, category="Bills & Utilities"):
+        return {"label": label, "date": date, "amount": amount, "category": category, "subcategory": None}
+
+    def test_detects_a_monthly_subscription_and_a_price_change(self):
+        from pfa import subscriptions
+        rows = [self._tx("CB Streamflix Paris", f"2026-{m:02d}-05", -9.99) for m in range(1, 8)]
+        rows.append(self._tx("CB Streamflix Paris", "2026-08-05", -13.49))
+        out = subscriptions.detect(rows, "2026-08-20")
+        self.assertEqual(out["active_count"], 1)
+        s = out["subscriptions"][0]
+        self.assertEqual((s["status"], s["cadence"], s["monthly_cost"], s["previous_amount"]),
+                         ("active", "monthly", 13.49, -9.99))
+
+    def test_references_in_the_label_do_not_split_a_subscription(self):
+        from pfa import subscriptions
+        rows = [self._tx(f"Prlv Cloudbox {m}0{m}7", f"2026-{m:02d}-02", -4.99) for m in range(1, 6)]
+        self.assertEqual(len(subscriptions.detect(rows, "2026-05-30")["subscriptions"]), 1)
+
+    def test_a_month_missing_from_the_export_does_not_hide_it(self):
+        from pfa import subscriptions
+        rows = [self._tx("CB Musicbox Paris", f"2026-{m:02d}-28", -12.14) for m in (1, 2, 4, 5, 7)]
+        self.assertEqual(len(subscriptions.detect(rows, "2026-07-31")["subscriptions"]), 1)
+
+    def test_stopped_when_no_charge_for_longer_than_a_cycle(self):
+        from pfa import subscriptions
+        rows = [self._tx("CB Oldgym Paris", f"2026-{m:02d}-10", -30.0) for m in range(1, 5)]
+        self.assertEqual(subscriptions.detect(rows, "2026-09-01")["subscriptions"][0]["status"], "stopped")
+
+    def test_habitual_shopping_transfers_taxes_and_floating_bills_are_not_subscriptions(self):
+        from pfa import subscriptions
+        rows = []
+        rows += [self._tx("CB Corner Bakery Paris", f"2026-01-{d:02d}", -3.2 - d / 10) for d in range(1, 25, 2)]
+        rows += [self._tx("Vir Inst Virement Landlord", f"2026-{m:02d}-01", -800.0, "Home") for m in range(1, 7)]
+        rows += [self._tx("Prlv Tax Office", f"2026-{m:02d}-15", -500.0, "Taxes") for m in range(1, 7)]
+        rows += [self._tx("Prlv Powerco", f"2026-{m:02d}-12", a, "Home") for m, a in
+                 zip(range(1, 7), (-30.0, -80.0, -55.0, -120.0, -41.0, -95.0))]
+        self.assertEqual(subscriptions.detect(rows, "2026-07-01")["subscriptions"], [])
+
+    def test_yearly_subscription(self):
+        from pfa import subscriptions
+        rows = [self._tx("CB Annual Club Paris", d, -120.0) for d in ("2024-03-01", "2025-03-02", "2026-03-01")]
+        s = subscriptions.detect(rows, "2026-06-01")["subscriptions"][0]
+        self.assertEqual((s["cadence"], s["monthly_cost"], s["status"]), ("yearly", 10.0, "active"))
+
+
 if __name__ == "__main__":
     unittest.main()

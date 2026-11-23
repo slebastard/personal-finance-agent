@@ -135,6 +135,11 @@ Typical session: `pfa sync` → `/lookup` (if gaps) → `/review` or `/advise`.
   price history, indexed to 100 on 2026-01-01, one point per month since 2024-12 plus one per week over the last 3
   months; `synced` = every other line, its € value at each sync (one point per sync, purchases/withdrawals included).
   The total-value curve is built from syncs: a closed account shows as a jump, not a performance.
+- **Recurring subscriptions** — `python3 -m pfa subscriptions [--json]` (`pfa/subscriptions.py`, mirrored by the server,
+  shown on the Flux page). Heuristic over the whole spending history: same normalised bank description, stable amount,
+  monthly (whole-month gaps) or yearly cadence. Transfers (`Vir …`), taxes and floating-amount bills (electricity) are
+  not detected. Status `stopped` = no charge for longer than a cycle; flags: new, price changed. Candidates to confirm
+  with the user, never a verdict.
 - Returns: unrealized P&L vs cost basis (from Finary) + money-weighted return (XIRR) between snapshots,
   using deposits in `profile/manual_inputs.json → cash_flows`. Without deposits recorded, period
   returns include contributions — say so.

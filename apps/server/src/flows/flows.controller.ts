@@ -22,6 +22,13 @@ export class FlowsController {
     return { from, to, ...this.flows.page(from, to, q['flow'], q['category'], limit, offset) };
   }
 
+  @Get('subscriptions')
+  subscriptions() {
+    const s = this.flows.subscriptions();
+    if (!s) throw notFound('NO_TRANSACTIONS', 'aucune transaction importée');
+    return s;
+  }
+
   @Get('savings-capacity')
   savings() {
     const s = this.flows.savingsCapacity();

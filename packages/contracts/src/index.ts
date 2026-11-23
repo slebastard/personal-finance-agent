@@ -267,6 +267,26 @@ export type FlowNature =
 export const FLOW_NATURES: FlowNature[] =
   ['income', 'spending', 'internal', 'refund', 'provisional', 'unclassified'];
 
+/** Recurring subscriptions detected in the spending (heuristic: candidates to confirm, not a verdict). */
+export interface SubscriptionsDto {
+  asOf: string;
+  subscriptions: {
+    label: string; category: string | null; subcategory: string | null;
+    cadence: 'monthly' | 'yearly';
+    /** Latest charge (negative) and the median charge. */
+    amount: number; typicalAmount: number;
+    /** Latest charge, per month (yearly / 12). */
+    monthlyCost: number;
+    occurrences: number; firstSeen: string; lastSeen: string;
+    /** `stopped` = no charge for longer than the cadence allows: confirm it was cancelled. */
+    status: 'active' | 'stopped';
+    isNew: boolean;
+    /** Median of the earlier charges when the latest one differs by more than 5 %. */
+    previousAmount: number | null;
+  }[];
+  activeCount: number; activeMonthlyCost: number;
+}
+
 export interface FlowsDto {
   from: string; to: string; months: number;
   byNature: Record<FlowNature, { amount: number; count: number }>;

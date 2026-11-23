@@ -1,6 +1,6 @@
 import type {
   CompanyDto, FlowsDto, FundCompaniesDto, GlossaryEntry, InstrumentDto, LearnPromptDto,
-  LookthroughDto, MetaDto, ReportDto, SavingsCapacityDto, TransactionDto, ApiError,
+  LookthroughDto, MetaDto, ReportDto, SavingsCapacityDto, SubscriptionsDto, TransactionDto, ApiError,
 } from '@pfa/contracts';
 
 /**
@@ -55,5 +55,6 @@ export const api = {
   transactions: (p: Period & Query) =>
     get<{ from: string; to: string; total: number; rows: TransactionDto[] }>(
       '/flows/transactions', p),
+  subscriptions: () => get<SubscriptionsDto>('/flows/subscriptions'),
   savingsCapacity: () => get<SavingsCapacityDto>('/flows/savings-capacity'),
 };

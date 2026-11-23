@@ -52,6 +52,18 @@ describe.skipIf(!hasDb)('flows parity', () => {
   const expected = hasDb ? py('flows', '--json') : null;
   const get = () => ts<any>(`/flows?from=${expected.from}&to=${expected.to}`);
 
+  it('agrees on the detected subscriptions, one by one', async () => {
+    const got = await ts<any>('/flows/subscriptions');
+    const want = py('subscriptions', '--json');
+    expect(got.asOf).toBe(want.as_of);
+    expect(got.activeCount).toBe(want.active_count);
+    expect(Math.abs(got.activeMonthlyCost - want.active_monthly_cost)).toBeLessThanOrEqual(EUR_TOLERANCE);
+    expect(got.subscriptions.map((s: any) => [s.label, s.status, s.cadence, s.occurrences, s.firstSeen, s.lastSeen,
+                                              s.isNew, s.previousAmount, s.amount, s.monthlyCost]))
+      .toEqual(want.subscriptions.map((s: any) => [s.label, s.status, s.cadence, s.occurrences, s.first_seen,
+                                                   s.last_seen, s.is_new, s.previous_amount, s.amount, s.monthly_cost]));
+  });
+
   it('agrees on the monthly averages', async () => {
     const got = (await get()).perMonth;
     const want = expected.per_month;

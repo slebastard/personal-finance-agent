@@ -22,6 +22,7 @@
   runs [--limit N] [--json] run history from the provenance ledger
   import-transactions FILE  import a Bankin' CSV export, classify flows, reconcile
   flows [--month M | --start D --end D] [--review] [--json]   cash-flow analytics
+  subscriptions [--json]    recurring subscriptions detected in the spending (to confirm each is intended)
   export-reference          dump rules/taxonomy/targets as JSON for the TS server
 """
 from __future__ import annotations
@@ -188,6 +189,25 @@ def cmd_flows(args) -> int:
 
     agg = flows.aggregate(con, start, end)
     print(json.dumps(agg, ensure_ascii=False, indent=2) if args.json else _fmt_flows(agg))
+    return 0
+
+
+def cmd_subscriptions(args) -> int:
+    from . import subscriptions
+    out = subscriptions.from_db(db.connect())
+    if out is None:
+        print("aucune transaction en base — lance `pfa import-transactions <export.csv>`", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0
+    print(f"# Abonnements récurrents au {out['as_of']} : {out['active_count']} actifs, "
+          f"{_eur(out['active_monthly_cost'])} / mois\n")
+    for s in out["subscriptions"]:
+        flags = ("" if s["status"] == "active" else "  [arrêté ?]") + ("  [nouveau]" if s["is_new"] else "") \
+            + (f"  [prix {s['previous_amount']} → {s['amount']}]" if s["previous_amount"] is not None else "")
+        print(f"  {s['monthly_cost']:>8.2f} €/mois  {s['cadence']:<8} {s['occurrences']:>3}×  "
+              f"{s['first_seen']} → {s['last_seen']}  {s['label']}{flags}")
     return 0
 
 
@@ -730,6 +750,8 @@ def main(argv=None) -> int:
     s.add_argument("--month"); s.add_argument("--start"); s.add_argument("--end")
     s.add_argument("--review", action="store_true"); s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_flows)
+    s = sub.add_parser("subscriptions"); s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_subscriptions)
     s = sub.add_parser("export-reference"); s.set_defaults(fn=cmd_export_reference)
     s = sub.add_parser("runs"); s.add_argument("--limit", type=int, default=20)
     s.add_argument("--json", action="store_true"); s.set_defaults(fn=cmd_runs)

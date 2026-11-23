@@ -18,6 +18,13 @@ export class FlowsRepository {
     return r?.a && r?.b ? { from: r.a, to: r.b } : null;
   }
 
+  /** Every spending row, whatever the selected period: subscriptions are read over the whole history. */
+  spending(): { date: string; label: string; amount: number; category: string | null;
+                subcategory: string | null }[] {
+    return this.sqlite.all(
+      "SELECT date, label, amount, category, subcategory FROM transactions WHERE flow='spending'");
+  }
+
   between(from: string, to: string): TxRow[] {
     return this.sqlite.all<TxRow>(
       'SELECT * FROM transactions WHERE date>=? AND date<=? ORDER BY date, id', from, to);

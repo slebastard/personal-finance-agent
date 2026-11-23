@@ -9,7 +9,7 @@ import { Chart } from '../charts/Chart';
 import { palette } from '../charts/theme';
 import { Card, Segmented, TableTwin, Tile } from '../components/ui';
 import { PeriodPicker, resolve, type PeriodState } from '../components/PeriodPicker';
-import type { FlowsDto } from '@pfa/contracts';
+import type { FlowsDto, SubscriptionsDto } from '@pfa/contracts';
 
 /** Income vs spending is a POLARITY, so it takes the good/bad status tokens — always beside a
  *  signed value, never colour alone. Categories use the validated categorical slots. */
@@ -98,6 +98,7 @@ export default function Flows() {
   const range = meta.data?.transactionRange ?? null;
   const p = useMemo(() => resolve(period, range), [period, range]);
   const flows = useQuery({ queryKey: ['flows', p], queryFn: () => api.flows(p), enabled: !!meta.data });
+  const subs = useQuery({ queryKey: ['subscriptions'], queryFn: api.subscriptions, enabled: !!meta.data });
   const unclassified = useQuery({
     queryKey: ['tx', p, 'unclassified'],
     queryFn: () => api.transactions({ ...p, flow: 'unclassified', limit: '50' }),
@@ -201,6 +202,8 @@ export default function Flows() {
           </Card>
         </section>
 
+        {subs.data && <Subscriptions data={subs.data} />}
+
         {/* collapsed by default: reference detail, not the daily read */}
         <details className="card more">
           <summary><h2>Détails complémentaires</h2>
@@ -245,6 +248,61 @@ export default function Flows() {
       </div>
     </>
   );
+}
+
+const day = (iso: string) => iso.split('-').reverse().join('/');
+
+/** Recurring subscriptions, detected over the whole history (independent of the period picker). */
+function Subscriptions({ data }: { data: SubscriptionsDto }) {
+  const active = data.subscriptions.filter((s) => s.status === 'active');
+  const stopped = data.subscriptions.filter((s) => s.status === 'stopped');
+  const flags = (s: SubscriptionsDto['subscriptions'][number]) => (
+    <>
+      {s.isNew && <span className="pill warn">nouveau</span>}
+      {s.previousAmount !== null && (
+        <span className="pill warn">prix modifié : {eur(s.previousAmount, 2)} → {eur(s.amount, 2)}</span>)}
+    </>);
+  const table = (rows: typeof active, ghost = false) => (
+    <div style={{ overflowX: 'auto' }} className={ghost ? 'ghost' : undefined}>
+      <table className="tbl">
+        <thead><tr><th>Libellé bancaire</th><th>Rythme</th><th className="n">Dernier prélèvement</th>
+          <th className="n">Coût / mois</th><th>Depuis</th><th>Dernier</th><th className="n">Prélèv.</th></tr></thead>
+        <tbody>{rows.map((s) => (
+          <tr key={`${s.label}|${s.firstSeen}`}>
+            <td>{s.label}{flags(s)}<br />
+              <span className="cap">{s.category ? categoryLabel(s.category) : '—'}
+                {s.subcategory ? ` · ${s.subcategory}` : ''}</span></td>
+            <td>{s.cadence === 'monthly' ? 'mensuel' : 'annuel'}</td>
+            <td className="n">{eur(Math.abs(s.amount), 2)}</td>
+            <td className="n">{eur(s.monthlyCost, 2)}</td>
+            <td>{day(s.firstSeen)}</td><td>{day(s.lastSeen)}</td>
+            <td className="n">{s.occurrences}</td>
+          </tr>))}</tbody>
+      </table>
+    </div>);
+  return (
+    <Card title="Abonnements récurrents"
+          caption="Détectés sur tout l'historique : même libellé bancaire, montant stable, rythme mensuel ou annuel. Heuristique — des candidats à confirmer un par un, pas un verdict."
+          wide>
+      {data.subscriptions.length === 0
+        ? <p className="note">Aucun abonnement détecté.</p>
+        : <>
+          <p className="note">
+            <b>{data.activeCount} abonnement{data.activeCount > 1 ? 's' : ''} actif{data.activeCount > 1 ? 's' : ''}</b>
+            {' '}· <b>{eur(data.activeMonthlyCost, 2)}</b> par mois au dernier prix constaté (au {day(data.asOf)}).
+            Vérifie que chacun est voulu ; un montant ou un libellé qui change est signalé.
+          </p>
+          {table(active)}
+          {stopped.length > 0 && (
+            <>
+              <h3 style={{ margin: '18px 0 4px', fontSize: 14, fontWeight: 500 }}>
+                Probablement arrêtés ({stopped.length})</h3>
+              <p className="cap">Plus de prélèvement depuis plus d'un cycle : confirme la résiliation, ou repère
+                un changement de libellé (le même service peut réapparaître sous un autre nom ci-dessus).</p>
+              {table(stopped, true)}
+            </>)}
+        </>}
+    </Card>);
 }
 
 function FlowTable({ period, flow }: { period: ReturnType<typeof resolve>; flow: string }) {
