@@ -13,14 +13,18 @@ import type { FlowsDto } from '@pfa/contracts';
 
 /** Income vs spending is a POLARITY, so it takes the good/bad status tokens — always beside a
  *  signed value, never colour alone. Categories use the validated categorical slots. */
-function trend(monthly: FlowsDto['monthly']): EChartsOption {
-  // keep the year only when the window straddles two, so a 12-month view is not ambiguous
-  const years = new Set(monthly.map((m) => m.month.slice(0, 4)));
-  const months = monthly.map((m) => {
-    const full = monthLabel(m.month);
+/** Keep the year only when the window straddles two, so a 12-month view is not ambiguous. */
+function monthTicks(monthKeys: string[]): string[] {
+  const years = new Set(monthKeys.map((m) => m.slice(0, 4)));
+  return monthKeys.map((m) => {
+    const full = monthLabel(m);
     if (years.size === 1) return full.replace(/ \d{4}$/, '');
     return full.replace(/^(\S{3})\S*\s(\d{2})(\d{2})$/, '$1. $3');
   });
+}
+
+function trend(monthly: FlowsDto['monthly']): EChartsOption {
+  const months = monthTicks(monthly.map((m) => m.month));
   return {
     grid: { left: 56, right: 56, top: 28, bottom: 24 },
     legend: { top: 0 },
@@ -55,26 +59,34 @@ function trend(monthly: FlowsDto['monthly']): EChartsOption {
   };
 }
 
-function categories(cats: FlowsDto['byCategory'], detailed: boolean): EChartsOption {
-  const rows = detailed
-    ? cats.flatMap((c) => c.subcategories.map((s) => ({
-        name: `${categoryLabel(c.category)} · ${s.subcategory}`, value: Math.abs(s.amount) })))
-      .sort((a, b) => b.value - a.value).slice(0, 18)
-    : cats.map((c) => ({ name: categoryLabel(c.category), value: Math.abs(c.amount) }));
-  const data = [...rows].reverse();
+const OTHER = '(autres)';
+const catName = (c: string) => (c === OTHER ? 'Autres' : categoryLabel(c));
+
+/** Spending per month, stacked by category. Colours follow the category order of the window (biggest
+ *  first); the folded remainder is neutral grey. Amounts come negative from the API and are drawn as magnitudes. */
+function stackedCategories(by: FlowsDto['monthlyByCategory']): EChartsOption {
+  const months = monthTicks(by.rows.map((r) => r.month));
   return {
-    grid: { left: 190, right: 76, top: 6, bottom: 6 },
-    xAxis: { type: 'value', axisLabel: { show: false }, splitLine: { show: false } },
-    yAxis: { type: 'category', data: data.map((r) => r.name),
-             axisLabel: { color: palette.muted(), fontSize: 12, width: 180, overflow: 'truncate' } },
-    tooltip: { trigger: 'item', formatter: (p: any) => `<b>${eur(p.value)}</b><br/>${p.name}` },
-    series: [{
-      type: 'bar', barWidth: 16,
-      itemStyle: { borderRadius: [0, 4, 4, 0], color: palette.series1() },
-      label: { show: true, position: 'right', color: palette.text(), fontSize: 12,
-               formatter: (p: any) => eur(p.value) },
-      data: data.map((r) => r.value),
-    }],
+    grid: { left: 56, right: 16, top: 40, bottom: 24 },
+    legend: { type: 'scroll', top: 0 },
+    tooltip: {
+      trigger: 'axis', axisPointer: { type: 'shadow' },
+      formatter: (raw: unknown) => {
+        const ps = (raw as any[]).filter((p) => p.value > 0).reverse();
+        const total = ps.reduce((s, p) => s + p.value, 0);
+        return `<b>${monthLabel(by.rows[ps[0]?.dataIndex ?? 0]!.month)}</b> · ${eur(total)}<br/>`
+          + ps.map((p) => `${p.marker} ${p.seriesName} <b>${eur(p.value)}</b>`).join('<br/>');
+      },
+    },
+    xAxis: { type: 'category', data: months },
+    yAxis: { type: 'value', axisLabel: { formatter: (v: number) => eur(v) } },
+    series: by.categories.map((c, i) => ({
+      name: catName(c), type: 'bar' as const, stack: 'depenses', barWidth: '55%',
+      itemStyle: { color: c === OTHER ? palette.muted() : palette.cat(i + 1),
+                   borderColor: palette.surface(), borderWidth: 1 },
+      emphasis: { focus: 'series' as const },
+      data: by.rows.map((r) => Math.abs(r.amounts[c] ?? 0)),
+    })),
   };
 }
 
@@ -106,11 +118,11 @@ export default function Flows() {
     <>
       <header className="app">
         <div>
-          <h1>Flux · {d ? `${d.from} → ${d.to}` : '…'}</h1>
-          <div className="hero"><Figure text={eur(d?.net ?? null)} /></div>
+          <h1>Flux moyen mensuel net ({d ? `${d.from} → ${d.to}` : '…'})</h1>
+          <div className="hero"><Figure text={eur(d?.perMonth.net ?? null)} /></div>
           <div className="sub">
-            épargne nette sur la période
-            {d && d.months >= 1 && ` · ${eur(d.net / d.months)} par mois`}
+            épargne nette moyenne par mois
+            {d && ` · ${eur(d.net)} au total sur ${d.perMonth.months.toLocaleString('fr-FR')} mois`}
           </div>
         </div>
         <div className="sub">Source : export Bankin' · classification locale</div>
@@ -120,11 +132,11 @@ export default function Flows() {
 
       <div className={`stack${flows.isFetching ? ' loading' : ''}`}>
         <section className="tiles">
-          <Tile label="Revenus externes" value={eur(d?.byNature.income.amount ?? null)}
-                delta={d ? `${d.byNature.income.count} mouvements` : undefined} />
-          <Tile label="Consommation" value={eur(d?.byNature.spending.amount ?? null)}
-                delta={d ? `${d.byNature.spending.count} mouvements` : undefined} />
-          <Tile label="Épargne nette" value={eur(d?.net ?? null)} cls={signCls(d?.net)}
+          <Tile label="Revenus externes · moyenne / mois" value={eur(d?.perMonth.byNature.income.amount ?? null)}
+                delta={d ? `${d.perMonth.byNature.income.count.toLocaleString('fr-FR')} mouvements / mois` : undefined} />
+          <Tile label="Consommation · moyenne / mois" value={eur(d?.perMonth.byNature.spending.amount ?? null)}
+                delta={d ? `${d.perMonth.byNature.spending.count.toLocaleString('fr-FR')} mouvements / mois` : undefined} />
+          <Tile label="Épargne nette · moyenne / mois" value={eur(d?.perMonth.net ?? null)} cls={signCls(d?.perMonth.net)}
                 delta={d?.savingsRate !== null && d?.savingsRate !== undefined
                   ? `taux d'épargne ${pct(d.savingsRate)}` : undefined} />
           <Tile label="Qualité des données"
@@ -169,17 +181,18 @@ export default function Flows() {
         </section>
 
         <section className="grid2">
-          <Card title="Dépenses par catégorie" caption="Consommation seule — les virements internes sont exclus" wide>
-            <div style={{ marginBottom: 10 }}>
-              <Segmented label="Granularité" value={detailed}
+          <Card title="Dépenses par catégorie"
+                caption="Évolution mois par mois · consommation seule, virements internes exclus · les catégories au-delà des 7 plus importantes sont regroupées en « Autres »"
+                wide>
+            {d && <Chart option={stackedCategories(d.monthlyByCategory)} height={360}
+                         ariaLabel="Dépenses mensuelles par catégorie" />}
+            <div style={{ margin: '14px 0 10px' }}>
+              <Segmented label="Détail du tableau" value={detailed}
                 options={[{ value: 'off', label: 'Catégories' },
                           { value: 'on', label: 'Sous-catégories' }]}
                 onChange={setDetailed} />
             </div>
-            {d && <Chart option={categories(d.byCategory, detailed === 'on')}
-                         height={Math.max((detailed === 'on' ? 18 : d.byCategory.length) * 30, 160)}
-                         ariaLabel="Dépenses par catégorie" />}
-            {d && <TableTwin head={['Catégorie', 'Montant', 'Mouvements']}
+            {d && <TableTwin head={['Catégorie', 'Total sur la période', 'Mouvements']}
               rows={d.byCategory.flatMap((c) => [
                 [categoryLabel(c.category), eur(c.amount), String(c.count)],
                 ...(detailed === 'on'
@@ -188,40 +201,47 @@ export default function Flows() {
           </Card>
         </section>
 
-        <section className="grid2">
-          <Card title="Flux internes"
-                caption="Mouvements entre tes propres comptes — ni revenus, ni dépenses">
-            {d && <>
-              <p className="note">
-                {eur(d.byNature.internal.amount)} sur {d.byNature.internal.count} mouvements.
-                Versements au PEA, à l'assurance-vie, au Livret A, et rapatriements. Les compter
-                comme des dépenses ferait apparaître de l'épargne comme de la consommation.
-              </p>
-              <FlowTable period={p} flow="internal" />
-            </>}
-          </Card>
-          {d && d.byNature.provisional.count > 0 && (
-            <Card title="Retenues provisoires"
-                  caption="Argent remis qui reviendra — ni dépense, ni épargne">
-              <p className="note">
-                {eur(d.byNature.provisional.amount)} sur {d.byNature.provisional.count} mouvement.
-                Exclu de la consommation et de la capacité d'épargne ; la créance correspondante
-                est suivie dans l'onglet Portefeuille, hors du total Finary.
-              </p>
-              <FlowTable period={p} flow="provisional" />
-            </Card>)}
-          <Card title="Répartition par nature" caption="Contrôle de cohérence">
-            {d && <TableTwin summary="Détail" head={['Nature', 'Montant', 'Mouvements']}
-              rows={Object.entries(d.byNature).map(([k, v]) => [
-                FLOW_LABELS[k] ?? k, eur(v.amount), String(v.count)])} />}
-            {d && <table className="tbl">
-              <tbody>{Object.entries(d.byNature).map(([k, v]) => (
-                <tr key={k}><td>{FLOW_LABELS[k] ?? k}</td>
-                  <td className={`n ${signCls(v.amount)}`}>{eur(v.amount)}</td>
-                  <td className="n cap">{v.count}</td></tr>))}</tbody>
-            </table>}
-          </Card>
-        </section>
+        {/* collapsed by default: reference detail, not the daily read */}
+        <details className="card more">
+          <summary><h2>Détails complémentaires</h2>
+            <span className="cap">Flux internes · retenues provisoires · répartition par nature</span></summary>
+          <div className="stack" style={{ marginTop: 14 }}>
+          <section className="grid2">
+            <Card title="Flux internes"
+                  caption="Mouvements entre tes propres comptes — ni revenus, ni dépenses">
+              {d && <>
+                <p className="note">
+                  {eur(d.byNature.internal.amount)} sur {d.byNature.internal.count} mouvements.
+                  Versements au PEA, à l'assurance-vie, au Livret A, et rapatriements. Les compter
+                  comme des dépenses ferait apparaître de l'épargne comme de la consommation.
+                </p>
+                <FlowTable period={p} flow="internal" />
+              </>}
+            </Card>
+            {d && d.byNature.provisional.count > 0 && (
+              <Card title="Retenues provisoires"
+                    caption="Argent remis qui reviendra — ni dépense, ni épargne">
+                <p className="note">
+                  {eur(d.byNature.provisional.amount)} sur {d.byNature.provisional.count} mouvement.
+                  Exclu de la consommation et de la capacité d'épargne ; la créance correspondante
+                  est suivie dans l'onglet Portefeuille, hors du total Finary.
+                </p>
+                <FlowTable period={p} flow="provisional" />
+              </Card>)}
+            <Card title="Répartition par nature" caption="Contrôle de cohérence · moyennes mensuelles">
+              {d && <TableTwin summary="Détail" head={['Nature', 'Montant moyen / mois', 'Mouvements / mois']}
+                rows={Object.entries(d.perMonth.byNature).map(([k, v]) => [
+                  FLOW_LABELS[k] ?? k, eur(v.amount), v.count.toLocaleString('fr-FR')])} />}
+              {d && <table className="tbl">
+                <tbody>{Object.entries(d.perMonth.byNature).map(([k, v]) => (
+                  <tr key={k}><td>{FLOW_LABELS[k] ?? k}</td>
+                    <td className={`n ${signCls(v.amount)}`}>{eur(v.amount)}</td>
+                    <td className="n cap">{v.count.toLocaleString('fr-FR')}</td></tr>))}</tbody>
+              </table>}
+            </Card>
+          </section>
+          </div>
+        </details>
       </div>
     </>
   );

@@ -276,6 +276,11 @@ export interface FlowsDto {
   }[];
   monthly: { month: string; income: number; spending: number; refund: number;
              internal: number; provisional: number; unclassified: number; net: number }[];
+  /** Spending per month and category (negative amounts). Categories: the 7 biggest of the window,
+   *  then `(autres)` folding the rest, so a stacked chart never needs a 9th colour. */
+  monthlyByCategory: { categories: string[]; rows: { month: string; amounts: Record<string, number> }[] };
+  /** Monthly averages over the window (divisor = max(months, 1): a short window is not scaled up). */
+  perMonth: { months: number; byNature: Record<FlowNature, { amount: number; count: number }>; net: number };
   net: number;
   savingsRate: number | null;
   quality: {

@@ -52,6 +52,30 @@ describe.skipIf(!hasDb)('flows parity', () => {
   const expected = hasDb ? py('flows', '--json') : null;
   const get = () => ts<any>(`/flows?from=${expected.from}&to=${expected.to}`);
 
+  it('agrees on the monthly averages', async () => {
+    const got = (await get()).perMonth;
+    const want = expected.per_month;
+    expect(got.months).toBeCloseTo(want.months, 2);
+    expect(Math.abs(got.net - want.net)).toBeLessThanOrEqual(EUR_TOLERANCE);
+    for (const [n, v] of Object.entries<any>(want.by_nature)) {
+      expect(Math.abs(got.byNature[n as keyof typeof got.byNature].amount - v.amount)).toBeLessThanOrEqual(EUR_TOLERANCE);
+      expect(Math.abs(got.byNature[n as keyof typeof got.byNature].count - v.count)).toBeLessThanOrEqual(0.1 + 1e-9);
+    }
+  });
+
+  it('agrees on spending per month and category (stacked chart)', async () => {
+    const got = (await get()).monthlyByCategory;
+    const want = expected.monthly_by_category;
+    expect(got.categories).toEqual(want.categories);
+    expect(got.rows.map((r: any) => r.month)).toEqual(want.rows.map((r: any) => r.month));
+    got.rows.forEach((r: any, i: number) => {
+      expect(Object.keys(r.amounts).sort()).toEqual(Object.keys(want.rows[i].amounts).sort());
+      for (const [c, v] of Object.entries<number>(r.amounts)) {
+        expect(Math.abs(v - want.rows[i].amounts[c])).toBeLessThanOrEqual(EUR_TOLERANCE);
+      }
+    });
+  });
+
   it('agrees on every flow nature, to the cent', async () => {
     const got = await get();
     for (const [nature, v] of Object.entries<any>(expected.by_nature)) {

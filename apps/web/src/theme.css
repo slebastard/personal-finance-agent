@@ -260,6 +260,14 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tbl tr.sub td:first-child { padding-left: 26px; }
 .tbl .pill { margin-left: 6px; }
 .sortable th { cursor: pointer; user-select: none; }
+/* collapsible "more detail" card: the heading is the toggle */
+details.more > summary { list-style: none; display: block; color: inherit; font-size: inherit; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary h2 { display: inline; margin: 0; }
+details.more > summary h2::before { content: "▸"; display: inline-block; margin-right: 8px; color: var(--muted);
+  transition: transform .15s; }
+details.more[open] > summary h2::before { transform: rotate(90deg); }
+details.more > summary .cap { display: block; margin: 4px 0 0; }
 details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
 
 /* ---------- small things ----------------------------------------------------------------- */

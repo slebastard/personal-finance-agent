@@ -186,5 +186,24 @@ class Provisional(unittest.TestCase):
         self.assertIn("provisional", flows.NATURES)
 
 
+
+class StackedSpending(unittest.TestCase):
+    def test_biggest_categories_kept_and_the_rest_folded(self):
+        from pfa import flows
+        cats = {f"C{i}": -100.0 * (10 - i) for i in range(10)}          # C0 is the biggest spender
+        per_month = {"2026-01": {"C0": -50.0, "C8": -3.0, "C9": -2.0}, "2026-02": {"C9": -1.0}}
+        out = flows._stack_by_month(per_month, cats, ["2026-01", "2026-02", "2026-03"])
+        self.assertEqual(out["categories"], [f"C{i}" for i in range(7)] + [flows.OTHER_CATEGORY])
+        self.assertEqual(out["rows"][0]["amounts"], {"C0": -50.0, flows.OTHER_CATEGORY: -5.0})
+        self.assertEqual(out["rows"][1]["amounts"], {flows.OTHER_CATEGORY: -1.0})
+        self.assertEqual(out["rows"][2]["amounts"], {})              # a month without spending stays on the axis
+
+    def test_no_other_bucket_when_everything_fits(self):
+        from pfa import flows
+        out = flows._stack_by_month({"2026-01": {"A": -1.0}}, {"A": -1.0}, ["2026-01"])
+        self.assertEqual(out["categories"], ["A"])
+
+
+
 if __name__ == "__main__":
     unittest.main()

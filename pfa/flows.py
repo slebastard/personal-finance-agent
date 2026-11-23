@@ -127,6 +127,27 @@ def _month_of(r: dict) -> str:
     return (r.get("period_month") or r["date"][:7]) if r["flow"] == "income" else r["date"][:7]
 
 
+TOP_CATEGORIES = 7          # the palette has 8 categorical hues: 7 categories + one folded "other"
+OTHER_CATEGORY = "(autres)"
+
+
+def _stack_by_month(per_month: dict[str, dict[str, float]], totals: dict[str, float],
+                    months: list[str]) -> dict:
+    """Spending per month, the TOP_CATEGORIES biggest categories of the window kept and the rest
+    folded into OTHER_CATEGORY, so a stacked chart never needs a 9th colour."""
+    order = [c for c, _ in sorted(totals.items(), key=lambda kv: (kv[1], kv[0]))]   # most spending first
+    keep = order[:TOP_CATEGORIES]
+    folded = set(order) - set(keep)
+    rows = []
+    for m in months:
+        amounts: dict[str, float] = {}
+        for c, v in per_month.get(m, {}).items():
+            k = OTHER_CATEGORY if c in folded else c
+            amounts[k] = round(amounts.get(k, 0.0) + v, 2)
+        rows.append({"month": m, "amounts": amounts})
+    return {"categories": keep + ([OTHER_CATEGORY] if folded else []), "rows": rows}
+
+
 def aggregate(con, start: str, end: str) -> dict:
     """Flow aggregates for [start, end] inclusive. Every figure here, none in the client."""
     rows = [dict(r) for r in con.execute(
@@ -135,6 +156,7 @@ def aggregate(con, start: str, end: str) -> dict:
     by_nature = {n: {"amount": 0.0, "count": 0} for n in NATURES}
     cats: dict[str, dict] = {}
     monthly: dict[str, dict] = {}
+    spend_by_month: dict[str, dict[str, float]] = {}
     for r in rows:
         n = r["flow"]
         by_nature[n]["amount"] = round(by_nature[n]["amount"] + r["amount"], 2)
@@ -150,6 +172,9 @@ def aggregate(con, start: str, end: str) -> dict:
             sub = c["_subs"].setdefault(sk, {"subcategory": sk, "amount": 0.0, "count": 0})
             sub["amount"] = round(sub["amount"] + r["amount"], 2)
             sub["count"] += 1
+            cm = spend_by_month.setdefault(r["date"][:7], {})
+            ck = r["category"] or "(sans catégorie)"
+            cm[ck] = round(cm.get(ck, 0.0) + r["amount"], 2)
 
         mk = _month_of(r)
         m = monthly.setdefault(mk, {"month": mk, "income": 0.0,
@@ -166,13 +191,23 @@ def aggregate(con, start: str, end: str) -> dict:
 
     income = by_nature["income"]["amount"]
     net = round(income + by_nature["spending"]["amount"] + by_nature["refund"]["amount"], 2)
+    # a window shorter than a month is not scaled UP to a month: the divisor is at least 1
+    div = max(_months_between(start, end), 1.0)
     return {
         "from": start, "to": end,
         "months": round(_months_between(start, end), 2),
         "by_nature": by_nature,
         "by_category": by_category,
         "monthly": [monthly[k] for k in sorted(monthly)],
+        "monthly_by_category": _stack_by_month(
+            spend_by_month, {c["category"]: c["amount"] for c in by_category}, sorted(monthly)),
         "net": net,
+        "per_month": {
+            "months": round(div, 2),
+            "by_nature": {n: {"amount": round(v["amount"] / div, 2), "count": round(v["count"] / div, 1)}
+                          for n, v in by_nature.items()},
+            "net": round(net / div, 2),
+        },
         "savings_rate": round(net / income, 4) if income else None,
         "quality": quality(con, rows, start, end),
     }

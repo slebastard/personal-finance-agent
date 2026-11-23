@@ -5,6 +5,8 @@ import { FlowsRepository, TxRow } from './flows.repository';
 import { round2, roundHalfEven } from '../common/money';
 
 const MS_PER_MONTH = 30.44;
+const TOP_CATEGORIES = 7;            // the palette has 8 categorical hues: 7 + one folded "other"
+const OTHER_CATEGORY = '(autres)';
 
 /** Month a row is attributed to in monthly series: income follows its billing period
  *  (`period_month`, e.g. a salary paid 2026-03-03 is February's), every other nature its cash date.
@@ -43,6 +45,7 @@ export class FlowsService {
                                    subs: Map<string, { subcategory: string; amount: number;
                                                        count: number }> }>();
     const monthly = new Map<string, FlowsDto['monthly'][number]>();
+    const spendByMonth = new Map<string, Map<string, number>>();
 
     for (const r of rows) {
       const n = r.flow as FlowNature;
@@ -62,6 +65,9 @@ export class FlowsService {
         s.count += 1;
         c.subs.set(sk, s);
         cats.set(key, c);
+        const cm = spendByMonth.get(r.date.slice(0, 7)) ?? new Map<string, number>();
+        cm.set(key, round2((cm.get(key) ?? 0) + r.amount));
+        spendByMonth.set(r.date.slice(0, 7), cm);
       }
 
       const mk = monthOf(r);
@@ -83,15 +89,46 @@ export class FlowsService {
     const income = byNature.income.amount;
     const net = round2(income + byNature.spending.amount + byNature.refund.amount);
 
+    const div = Math.max(this.monthsBetween(from, to), 1);
+    const perMonth: FlowsDto['perMonth'] = {
+      months: round2(div),
+      byNature: Object.fromEntries(FLOW_NATURES.map((n) => [n, {
+        amount: round2(byNature[n].amount / div), count: roundHalfEven(byNature[n].count / div, 1) }]),
+      ) as FlowsDto['byNature'],
+      net: round2(net / div),
+    };
+
     return {
       from, to,
       months: round2(this.monthsBetween(from, to)),
+      perMonth,
       byNature, byCategory,
       monthly: [...monthly.values()].sort((a, b) => a.month.localeCompare(b.month)),
+      monthlyByCategory: this.stackByMonth(spendByMonth, byCategory, [...monthly.keys()].sort()),
       net,
       savingsRate: income ? roundHalfEven(net / income, 4) : null,
       quality: this.quality(rows, from, to),
     };
+  }
+
+  /** Mirror of `flows._stack_by_month`: biggest categories kept, the rest folded into `(autres)`. */
+  private stackByMonth(perMonth: Map<string, Map<string, number>>,
+                       byCategory: { category: string; amount: number }[], months: string[],
+  ): FlowsDto['monthlyByCategory'] {
+    const order = [...byCategory].sort((a, b) =>
+      a.amount !== b.amount ? a.amount - b.amount : (a.category < b.category ? -1 : 1))
+      .map((c) => c.category);
+    const keep = order.slice(0, TOP_CATEGORIES);
+    const folded = new Set(order.slice(TOP_CATEGORIES));
+    const rows = months.map((month) => {
+      const amounts: Record<string, number> = {};
+      for (const [c, v] of perMonth.get(month) ?? []) {
+        const k = folded.has(c) ? OTHER_CATEGORY : c;
+        amounts[k] = round2((amounts[k] ?? 0) + v);
+      }
+      return { month, amounts };
+    });
+    return { categories: folded.size ? [...keep, OTHER_CATEGORY] : keep, rows };
   }
 
   private monthsBetween(from: string, to: string): number {
