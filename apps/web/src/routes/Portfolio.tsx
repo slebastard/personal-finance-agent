@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { EChartsOption } from 'echarts';
 import { api } from '../api/client';
@@ -12,6 +13,7 @@ import { tickSeries } from '../charts/ticks';
 import { Card, TableTwin, Tile } from '../components/ui';
 import { LookthroughBlock } from '../components/LookthroughBlock';
 import { Delta, Figure } from '../components/Delta';
+import { isSectionId } from '../layout/portfolioSections';
 import type { BucketRow } from '@pfa/contracts';
 
 /** Colour follows the ENVELOPE, never its rank: adding or emptying one never repaints the others.
@@ -88,8 +90,20 @@ function donut(rows: BucketRow[], total: number): EChartsOption {
   };
 }
 
+const SCROLL_MARGIN = { scrollMarginTop: 88 };
+
 export default function Portfolio() {
   const { data, isLoading, error } = useQuery({ queryKey: ['report'], queryFn: () => api.report() });
+  const { section } = useParams();
+  const { key } = useLocation();
+
+  // /portfolio/<section> opens the page at that section; the location key re-fires it when the
+  // same rail link is clicked again after scrolling away. Plain /portfolio goes back to the top.
+  useEffect(() => {
+    if (!data) return;
+    if (isSectionId(section)) document.getElementById(section)?.scrollIntoView({ block: 'start' });
+    else window.scrollTo({ top: 0 });
+  }, [data, section, key]);
 
   if (error) return <Card title="Erreur"><p className="note">{String(error)}</p></Card>;
   if (!data) return <p className="cap">{isLoading ? 'Chargement…' : null}</p>;
@@ -154,83 +168,92 @@ export default function Portfolio() {
           </div>
         </Card>)}
 
-      <section className="tiles">
-        <Tile label="Investi (hors liquidités)" value={eur(invested)}
-              delta={`${pct(invested / data.totalValue)} du total`} />
-        <Tile label="Plus-value latente" value={eur(pnl)} cls={signCls(pnl)}
-              delta={`${pct(cost ? pnl / cost : null, 1, true)} sur prix de revient connu`} />
-        <Tile label="Frais des fonds / an" value={eur(data.fees.fundFeesEurPerYear)}
-              delta={`TER moyen ${pct(data.fees.weightedTerOnCovered, 2)} · couverture ${pct(data.fees.terCoveragePct, 0)}`} />
-        <Tile label="Concentration" value={pct(data.concentration.top1Pct)}
-              delta={`top 5 ${pct(data.concentration.top5Pct)} · ${data.concentration.nPositions} lignes`} />
+      <section id="resume" className="stack" style={SCROLL_MARGIN}>
+        <h2 className="section">Résumé du patrimoine</h2>
+        <section className="tiles">
+          <Tile label="Investi (hors liquidités)" value={eur(invested)}
+                delta={`${pct(invested / data.totalValue)} du total`} />
+          <Tile label="Plus-value latente" value={eur(pnl)} cls={signCls(pnl)}
+                delta={`${pct(cost ? pnl / cost : null, 1, true)} sur prix de revient connu`} />
+          <Tile label="Frais des fonds / an" value={eur(data.fees.fundFeesEurPerYear)}
+                delta={`TER moyen ${pct(data.fees.weightedTerOnCovered, 2)} · couverture ${pct(data.fees.terCoveragePct, 0)}`} />
+          <Tile label="Concentration" value={pct(data.concentration.top1Pct)}
+                delta={`top 5 ${pct(data.concentration.top5Pct)} · ${data.concentration.nPositions} lignes`} />
+        </section>
+
+        <section className="grid2">
+          <Card title="Par enveloppe" caption="Part du total">
+            <Chart option={donut(data.envelopes, data.totalValue)} height={300}
+                   ariaLabel="Répartition par enveloppe" />
+            <TableTwin head={['Enveloppe', 'Montant', 'Part']}
+              rows={data.envelopes.map((e) => [
+                ENVELOPE_LABELS[e.bucket] ?? e.bucket, eur(e.value), pct(e.pct)])} />
+          </Card>
+          <Card title="Classes d'actifs" caption="Transparisation des fonds · trait = cible">
+            <Chart option={bars(ex.assetClass, label(ASSET_LABELS), ex.totalValue, targets['asset_class'])}
+                   height={Math.max(ex.assetClass.length * 34, 120)} ariaLabel="Classes d'actifs" />
+            <TableTwin head={['Classe', 'Montant', 'Part']}
+              rows={ex.assetClass.map((r) => [
+                ASSET_LABELS[r.bucket] ?? r.bucket, eur(r.value), pct(r.pct)])} />
+          </Card>
+          <Card title="Géographie (poche actions)"
+                caption={`Couverture ${pct(ex.coverage.geoPct, 0)} · trait = cible`}>
+            <Chart option={bars(ex.region, label(REGION_LABELS), ex.equityValue, targets['region'])}
+                   height={Math.max(ex.region.length * 34, 120)} ariaLabel="Géographie" />
+            <TableTwin head={['Région', 'Montant', 'Part']}
+              rows={ex.region.map((r) => [
+                REGION_LABELS[r.bucket] ?? r.bucket, eur(r.value), pct(r.pct)])} />
+          </Card>
+          <Card title="Secteurs (poche actions)"
+                caption={`GICS · couverture ${pct(ex.coverage.sectorPct, 0)}`}>
+            <Chart option={bars(ex.sector, label(SECTOR_LABELS), ex.equityValue)}
+                   height={Math.max(ex.sector.length * 34, 120)} ariaLabel="Secteurs" />
+            <TableTwin head={['Secteur', 'Montant', 'Part']}
+              rows={ex.sector.map((r) => [
+                SECTOR_LABELS[r.bucket] ?? r.bucket, eur(r.value), pct(r.pct)])} />
+          </Card>
+          <Card title="Principaux pays" caption="Poche actions, transparisée">
+            <Chart option={bars(ex.country, countryName, ex.equityValue)}
+                   height={Math.max(ex.country.length * 34, 120)} ariaLabel="Pays" />
+            <TableTwin head={['Pays', 'Montant', 'Part']}
+              rows={ex.country.map((r) => [
+                COUNTRY_LABELS[r.bucket] ?? REGION_LABELS[r.bucket] ?? r.bucket,
+                eur(r.value), pct(r.pct)])} />
+          </Card>
+        </section>
       </section>
 
-      <section className="grid2">
-        <Card title="Par enveloppe" caption="Part du total">
-          <Chart option={donut(data.envelopes, data.totalValue)} height={300}
-                 ariaLabel="Répartition par enveloppe" />
-          <TableTwin head={['Enveloppe', 'Montant', 'Part']}
-            rows={data.envelopes.map((e) => [
-              ENVELOPE_LABELS[e.bucket] ?? e.bucket, eur(e.value), pct(e.pct)])} />
-        </Card>
-        <Card title="Classes d'actifs" caption="Transparisation des fonds · trait = cible">
-          <Chart option={bars(ex.assetClass, label(ASSET_LABELS), ex.totalValue, targets['asset_class'])}
-                 height={Math.max(ex.assetClass.length * 34, 120)} ariaLabel="Classes d'actifs" />
-          <TableTwin head={['Classe', 'Montant', 'Part']}
-            rows={ex.assetClass.map((r) => [
-              ASSET_LABELS[r.bucket] ?? r.bucket, eur(r.value), pct(r.pct)])} />
-        </Card>
-        <Card title="Géographie (poche actions)"
-              caption={`Couverture ${pct(ex.coverage.geoPct, 0)} · trait = cible`}>
-          <Chart option={bars(ex.region, label(REGION_LABELS), ex.equityValue, targets['region'])}
-                 height={Math.max(ex.region.length * 34, 120)} ariaLabel="Géographie" />
-          <TableTwin head={['Région', 'Montant', 'Part']}
-            rows={ex.region.map((r) => [
-              REGION_LABELS[r.bucket] ?? r.bucket, eur(r.value), pct(r.pct)])} />
-        </Card>
-        <Card title="Secteurs (poche actions)"
-              caption={`GICS · couverture ${pct(ex.coverage.sectorPct, 0)}`}>
-          <Chart option={bars(ex.sector, label(SECTOR_LABELS), ex.equityValue)}
-                 height={Math.max(ex.sector.length * 34, 120)} ariaLabel="Secteurs" />
-          <TableTwin head={['Secteur', 'Montant', 'Part']}
-            rows={ex.sector.map((r) => [
-              SECTOR_LABELS[r.bucket] ?? r.bucket, eur(r.value), pct(r.pct)])} />
-        </Card>
-        <Card title="Principaux pays" caption="Poche actions, transparisée">
-          <Chart option={bars(ex.country, countryName, ex.equityValue)}
-                 height={Math.max(ex.country.length * 34, 120)} ariaLabel="Pays" />
-          <TableTwin head={['Pays', 'Montant', 'Part']}
-            rows={ex.country.map((r) => [
-              COUNTRY_LABELS[r.bucket] ?? REGION_LABELS[r.bucket] ?? r.bucket,
-              eur(r.value), pct(r.pct)])} />
+      <section id="lignes" className="stack" style={SCROLL_MARGIN}>
+        <h2 className="section">Détail lignes</h2>
+        <Card caption={`${data.positions.length} lignes`}
+              wide>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="tbl">
+              <thead><tr>
+                <th>Ligne</th><th>Enveloppe</th><th className="n">Valeur</th><th className="n">Poids</th>
+                <th className="n">+/− latente</th><th className="n">%</th><th className="n">TER</th>
+              </tr></thead>
+              <tbody>{data.positions.map((p) => (
+                <tr key={p.key}>
+                  <td>{p.isin ? <Link to={`/instruments/${p.isin}`}>{p.name}</Link> : p.name}<br />
+                    <span className="cap">{p.isin ?? p.kind}</span>
+                    {!p.hasInstrumentData && !['cash', 'fonds_euros'].includes(p.kind) && (
+                      <span className="pill"> à documenter</span>)}</td>
+                  <td>{ENVELOPE_LABELS[p.envelope] ?? p.envelope}</td>
+                  <td className="n">{eur(p.value)}</td>
+                  <td className="n">{pct(p.weight)}</td>
+                  <td className={`n ${signCls(p.pnl)}`}>{eur(p.pnl)}</td>
+                  <td className={`n ${signCls(p.pnlPct)}`}>{pct(p.pnlPct, 1, true)}</td>
+                          <td className="n">{pct(p.ter, 2)}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
         </Card>
       </section>
 
-      <LookthroughBlock />
-
-      <Card title="Lignes" caption={`${data.positions.length} lignes`} wide>
-        <div style={{ overflowX: 'auto' }}>
-          <table className="tbl">
-            <thead><tr>
-              <th>Ligne</th><th>Enveloppe</th><th className="n">Valeur</th><th className="n">Poids</th>
-              <th className="n">+/− latente</th><th className="n">%</th><th className="n">TER</th>
-            </tr></thead>
-            <tbody>{data.positions.map((p) => (
-              <tr key={p.key}>
-                <td>{p.isin ? <Link to={`/instruments/${p.isin}`}>{p.name}</Link> : p.name}<br />
-                  <span className="cap">{p.isin ?? p.kind}</span>
-                  {!p.hasInstrumentData && !['cash', 'fonds_euros'].includes(p.kind) && (
-                    <span className="pill"> à documenter</span>)}</td>
-                <td>{ENVELOPE_LABELS[p.envelope] ?? p.envelope}</td>
-                <td className="n">{eur(p.value)}</td>
-                <td className="n">{pct(p.weight)}</td>
-                <td className={`n ${signCls(p.pnl)}`}>{eur(p.pnl)}</td>
-                <td className={`n ${signCls(p.pnlPct)}`}>{pct(p.pnlPct, 1, true)}</td>
-                <td className="n">{pct(p.ter, 2)}</td>
-              </tr>))}</tbody>
-          </table>
-        </div>
-      </Card>
+      <section id="societes" className="stack" style={SCROLL_MARGIN}>
+        <LookthroughBlock />
+      </section>
     </>
   );
 }

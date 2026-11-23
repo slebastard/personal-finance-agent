@@ -25,7 +25,7 @@ createRoot(document.getElementById('root')!).render(
         <HashRouter>
           <Routes>
             <Route element={<Shell />}>
-              <Route path="/portfolio" element={<Portfolio />} />
+              <Route path="/portfolio/:section?" element={<Portfolio />} />
               <Route path="/flows" element={<Flows />} />
               <Route path="/instruments/:isin" element={<Instrument />} />
               <Route path="/companies/:isin" element={<Company />} />

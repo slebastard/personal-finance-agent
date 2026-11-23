@@ -180,6 +180,14 @@ code { font-size: .92em; }
 .rail:hover .rail-label, .rail:focus-within .rail-label, .rail[data-pinned="true"] .rail-label,
 .rail:hover .rail-name, .rail:focus-within .rail-name, .rail[data-pinned="true"] .rail-name { opacity: 1; transform: none; }
 .rail-spacer { flex: 1; }
+/* sub-menu of a rail item (Patrimoine → its page sections): only while the group is hovered or focused */
+.rail-sub { display: none; list-style: none; margin: 2px 0 4px 33px; padding: 0 0 0 12px; border-left: 1px solid var(--border, rgba(128,128,128,.25)); }
+.rail-group:hover .rail-sub, .rail-group:focus-within .rail-sub { display: grid; gap: 2px; }
+.rail-sub a { display: block; padding: 7px 10px; border-radius: 10px; font-size: 13px; line-height: 1.25;
+  color: var(--text-secondary); text-decoration: none; }
+.rail-sub a:hover { background: var(--inset); color: var(--text-primary); }
+.rail-sub a[aria-current="location"] { background: var(--accent-wash); color: var(--accent-text); }
+.rail:not(:hover):not(:focus-within):not([data-pinned="true"]) .rail-sub { display: none; }
 
 /* ---------- top bar ---------------------------------------------------------------------- */
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px var(--pad); min-height: 68px; }

@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeftRight, CalendarClock, LayoutDashboard, Monitor, Moon, Sprout, Sun } from 'lucide-react';
 import { api } from '../api/client';
+import { PORTFOLIO_SECTIONS } from './portfolioSections';
 import { useTheme, type ThemePref } from '../theme/ThemeProvider';
 
 const SECTIONS = [
@@ -34,11 +35,28 @@ function Rail() {
         <span className="rail-name">Patrimoine<small>assistant personnel</small></span>
       </button>
       <nav style={{ display: 'grid', gap: 6 }}>
-        {SECTIONS.map(({ to, label, icon: Icon, match }) => (
-          <Link key={to} to={to} className="rail-item" title={label}
-                aria-current={match(pathname) ? 'page' : undefined}>
-            <Icon /><span className="rail-label">{label}</span>
-          </Link>))}
+        {SECTIONS.map(({ to, label, icon: Icon, match }) => {
+          const link = (
+            <Link to={to} className="rail-item" title={label}
+                  aria-current={match(pathname) ? 'page' : undefined}>
+              <Icon /><span className="rail-label">{label}</span>
+            </Link>);
+          if (to !== '/portfolio') return <div key={to}>{link}</div>;
+          // Patrimoine: its page sections open underneath on hover / focus, each a direct link
+          const current = /^\/portfolio\/([^/]+)/.exec(pathname)?.[1];
+          return (
+            <div key={to} className="rail-group">
+              {link}
+              <ul className="rail-sub" aria-label="Sections de Patrimoine">
+                {PORTFOLIO_SECTIONS.map((s) => (
+                  <li key={s.id}>
+                    <Link to={`/portfolio/${s.id}`} aria-current={current === s.id ? 'location' : undefined}>
+                      {s.label}
+                    </Link>
+                  </li>))}
+              </ul>
+            </div>);
+        })}
       </nav>
       <div className="rail-spacer" />
     </aside>
