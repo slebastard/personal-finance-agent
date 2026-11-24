@@ -91,8 +91,8 @@ python3 -m pfa rebuild                   # after editing manual_inputs.json or a
 python3 -m pfa import-transactions FILE  # Bankin' CSV -> flows (idempotent on re-export)
 python3 -m pfa flows [--month M] [--review]   # cash-flow analytics / recategorisation list
 python3 -m pfa setup [--import ARCHIVE]    # first run on a fresh clone: folders, data import or templates, DB, web build
-python3 -m pfa export-data [--no-raw]    # ALL the user's data -> exports/pfa-export-<date>.zip (no secrets, unencrypted)
-python3 -m pfa import-data ARCHIVE.zip [--overwrite|--dry-run]  # untrusted-input safe; rebuilds the DB afterwards
+python3 -m pfa export-data [--no-raw] [--password-stdin]  # ALL the user's data -> exports/pfa-export-<date>.zip.enc, ENCRYPTED (password prompted; no secrets inside)
+python3 -m pfa import-data ARCHIVE.zip.enc [--overwrite|--dry-run] [--password-stdin]  # untrusted-input safe; asks the password; rebuilds the DB afterwards
 python3 -m pfa instrument ISIN [--json]  # per-line page data: fiche, position, composition, history
 python3 -m pfa auth-eulerpool [--from-env|--stdin|--status|--logout]   # API key -> macOS keychain (never a file)
 python3 -m pfa enrich [--dry-run|--status|--isin I|--top 25|--refresh]  # constituents + company health (Eulerpool)

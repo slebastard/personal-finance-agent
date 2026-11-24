@@ -21,7 +21,10 @@ Never exported: API keys and the Finary refresh token (they live in the OS keych
 registration (specific to one machine: `pfa auth` registers a new one), generated files (dashboards,
 data/generated), logs, and the database itself.
 
-The archive is NOT encrypted. It contains the user's whole financial picture: keep it somewhere safe.
+The archive is ENCRYPTED with a password chosen at export time (see crypto.py: AES-256-GCM, scrypt); without
+the password it cannot be read, and there is no recovery. Its content is the user's whole financial picture.
+(`export_data(password=None)` still writes a plain zip: kept for tests and internal use, never offered by the CLI
+or the web app.)
 
 An archive is treated as UNTRUSTED input on import: nothing in it is ever executed, every path is
 checked against a whitelist (no absolute paths, no `..`, no symlinks, nothing outside the known
@@ -39,11 +42,12 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import unicodedata
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from . import ROOT, db
+from . import ROOT, crypto, db
 
 FORMAT = "pfa-export"
 FORMAT_VERSION = 1
@@ -149,30 +153,11 @@ def collect(root: Path, include_raw: bool = True) -> list[str]:
     return sorted(out)
 
 
-def export_data(root: Path = ROOT, out: Path | None = None, include_raw: bool = True,
-                now: dt.datetime | None = None, log=print) -> Path:
-    """Write the archive and return its path. Refreshes data/transactions.jsonl from the database first."""
-    root = Path(root)
-    now = now or dt.datetime.now(dt.timezone.utc)
-    db_path = root / "data" / "finance.db"
-    n_tx = 0
-    if db_path.exists():
-        con = db.connect(db_path)
-        try:
-            n_tx = db.write_transactions_jsonl(con, root / "data" / "transactions.jsonl")
-        finally:
-            con.close()
-    paths = collect(root, include_raw)
-    if not paths:
-        raise ArchiveError(f"rien à exporter sous {root} : pas de données ?")
-    if out is None:
-        out = root / "exports" / f"pfa-export-{now.strftime('%Y%m%d-%H%M%S')}.zip"
-    out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-
+def _write_zip(target, root: Path, paths: list[str], include_raw: bool, now: dt.datetime, n_tx: int,
+               encrypted: bool) -> tuple[list[dict], dict[str, int]]:
+    """Write the zip (manifest included) to `target` (a path or a file object). Returns (files, counts)."""
     files, counts = [], {}
-    tmp = out.with_suffix(".zip.tmp")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
         for rel in paths:
             src = root / rel
             info = zipfile.ZipInfo.from_file(src, PAYLOAD + rel)
@@ -188,10 +173,79 @@ def export_data(root: Path = ROOT, out: Path | None = None, include_raw: bool = 
             "created_at": now.isoformat(timespec="seconds"),
             "include_raw": include_raw, "transactions": n_tx,
             "counts": dict(sorted(counts.items())), "files": files, "excluded": EXCLUDED,
-            "notes": ["Archive NON chiffrée : elle contient toute ta situation financière.",
+            "notes": ["Archive chiffrée par mot de passe (AES-256-GCM) : sans lui, elle est irrécupérable."
+                      if encrypted else
+                      "Archive NON chiffrée : elle contient toute ta situation financière.",
                       "Import : `python3 -m pfa import-data <archive>` ou `python3 -m pfa setup`."],
         }
         zf.writestr(MANIFEST, json.dumps(manifest, ensure_ascii=False, indent=1))
+    return files, counts
+
+
+def _prepare(root: Path, include_raw: bool) -> tuple[list[str], int]:
+    """Refresh data/transactions.jsonl from the database, then list what goes into the archive."""
+    db_path = root / "data" / "finance.db"
+    n_tx = 0
+    if db_path.exists():
+        con = db.connect(db_path)
+        try:
+            n_tx = db.write_transactions_jsonl(con, root / "data" / "transactions.jsonl")
+        finally:
+            con.close()
+    paths = collect(root, include_raw)
+    if not paths:
+        raise ArchiveError(f"rien à exporter sous {root} : pas de données ?")
+    return paths, n_tx
+
+
+def export_encrypted_bytes(root: Path = ROOT, password: str = "", include_raw: bool = True,
+                           now: dt.datetime | None = None, log=print) -> bytes:
+    """The encrypted archive, in memory (nothing but the ciphertext ever touches the disk). Used by `--stdout`
+    and by the web app's export."""
+    root = Path(root)
+    now = now or dt.datetime.now(dt.timezone.utc)
+    try:
+        crypto.check_password(password)
+    except ValueError as e:
+        raise ArchiveError(str(e)) from e
+    paths, n_tx = _prepare(root, include_raw)
+    buf = io.BytesIO()
+    files, counts = _write_zip(buf, root, paths, include_raw, now, n_tx, encrypted=True)
+    try:
+        blob = crypto.encrypt_bytes(buf.getvalue(), password)
+    except crypto.CryptoError as e:
+        raise ArchiveError(str(e)) from e
+    log(f"archive chiffrée : {len(blob) / 1024:.0f} Ko, {len(files)} fichiers")
+    return blob
+
+
+def export_data(root: Path = ROOT, out: Path | None = None, include_raw: bool = True,
+                now: dt.datetime | None = None, log=print, password: str | None = None) -> Path:
+    """Write the archive and return its path. Refreshes data/transactions.jsonl from the database first.
+    With `password` the archive is encrypted (`.zip.enc`); without, a plain zip (tests / internal use)."""
+    root = Path(root)
+    now = now or dt.datetime.now(dt.timezone.utc)
+    stamp = now.strftime('%Y%m%d-%H%M%S')
+    if out is None:
+        out = root / "exports" / f"pfa-export-{stamp}.zip{'.enc' if password is not None else ''}"
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    if password is not None:
+        blob = export_encrypted_bytes(root, password, include_raw, now, log=lambda *_: None)
+        tmp = out.with_name(out.name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(blob)
+        os.replace(tmp, out)
+        log(f"archive chiffrée écrite : {out}  ({out.stat().st_size / 1024:.0f} Ko)")
+        log("✔ Chiffrée (AES-256-GCM) : sans le mot de passe elle est irrécupérable — il n'y a aucun moyen de le "
+            "retrouver. Ne la committe jamais.")
+        return out
+
+    paths, n_tx = _prepare(root, include_raw)
+    tmp = out.with_suffix(".zip.tmp")
+    files, counts = _write_zip(tmp, root, paths, include_raw, now, n_tx, encrypted=False)
     os.chmod(tmp, 0o600)
     os.replace(tmp, out)
     size = out.stat().st_size
@@ -304,9 +358,29 @@ def _sha_of_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> str:
 
 
 def import_data(archive: Path, root: Path = ROOT, overwrite: bool = False, dry_run: bool = False,
-                rebuild: bool = True, now: dt.datetime | None = None, log=print) -> dict:
-    """Validate, place the files, then rebuild the database. Returns a summary dict."""
+                rebuild: bool = True, now: dt.datetime | None = None, log=print,
+                password: str | None = None) -> dict:
+    """Validate, place the files, then rebuild the database. Returns a summary dict.
+    An encrypted archive needs `password`; it is decrypted into a private temporary folder that is
+    removed afterwards, and from there it is validated exactly like any other (untrusted) archive."""
     root = Path(root)
+    archive = Path(archive)
+    if crypto.is_encrypted(archive):
+        if password is None:
+            raise ArchiveError("archive chiffrée : mot de passe requis")
+        try:
+            plain = crypto.decrypt_bytes(archive.read_bytes(), password)
+        except crypto.CryptoError as e:
+            raise ArchiveError(str(e)) from e
+        with tempfile.TemporaryDirectory(prefix="pfa-import-") as td:          # created 0700
+            tmp = Path(td) / "archive.zip"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(plain)
+            del plain
+            summary = import_data(tmp, root, overwrite, dry_run, rebuild, now, log)
+        summary["archive"] = str(archive)
+        return summary
     manifest, by_rel = validate_archive(archive)
     now = now or dt.datetime.now(dt.timezone.utc)
     plan_new, plan_same, plan_conflict = [], [], []
@@ -382,7 +456,7 @@ def find_archives(root: Path) -> list[Path]:
     found: list[Path] = []
     for d in (root, root / "import", root / "exports"):
         if d.is_dir():
-            found += [p for p in d.glob("pfa-export-*.zip") if p.is_file()]
+            found += [p for pat in ("pfa-export-*.zip", "pfa-export-*.zip.enc") for p in d.glob(pat) if p.is_file()]
     return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
@@ -420,9 +494,12 @@ def _yes(answer: str, default: bool) -> bool:
 
 
 def run_setup(root: Path = ROOT, archive: Path | None = None, assume_yes: bool = False,
-              build: bool = True, ask=input, log=print) -> int:
+              build: bool = True, ask=input, log=print, ask_password=None) -> int:
     """First-run setup on a fresh clone: folders, data (import or templates), database, web build."""
     root = Path(root)
+    if ask_password is None:
+        import getpass
+        ask_password = getpass.getpass
     log("== Mise en place de personal_finance_agent ==")
     ok, node_msg = node_ok()
     log(f"  Python {sys.version.split()[0]} · {node_msg} · pnpm {'trouvé' if shutil.which('pnpm') else 'INTROUVABLE'}")
@@ -435,20 +512,23 @@ def run_setup(root: Path = ROOT, archive: Path | None = None, assume_yes: bool =
         found = find_archives(root)
         if found:
             log("  archive(s) de données trouvée(s) : " + ", ".join(str(p.relative_to(root)) for p in found[:3]))
-        if _yes(ask("As-tu une archive de données (.zip) exportée par cette application ? [o/N] "), False):
+        if _yes(ask("As-tu une archive de données (.zip / .zip.enc) exportée par cette application ? [o/N] "), False):
             if found and _yes(ask(f"Utiliser {found[0].name} ? [O/n] "), True):
                 chosen = found[0]
             else:
                 p = ask("Chemin de l'archive : ").strip().strip("'\"")
                 chosen = Path(p).expanduser() if p else None
     if chosen is not None:
+        pw = None
+        if crypto.is_encrypted(chosen) and not assume_yes:
+            pw = ask_password("Mot de passe de l'archive : ")
         try:
-            import_data(chosen, root, log=log)
+            import_data(chosen, root, log=log, password=pw)
         except ImportConflict as e:
             log(f"  ⚠ {e}")
             if assume_yes or not _yes(ask("Remplacer les fichiers existants (sauvegardés) ? [o/N] "), False):
                 return 3
-            import_data(chosen, root, overwrite=True, log=log)
+            import_data(chosen, root, overwrite=True, log=log, password=pw)
         except ArchiveError as e:
             log(f"  ✗ archive refusée : {e}")
             return 2

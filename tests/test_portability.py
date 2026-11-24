@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parent
 sys.path.insert(0, str(PROJECT))
 
-from pfa import db, portability as pt  # noqa: E402
+from pfa import crypto, db, portability as pt  # noqa: E402
 
 
 def sha(b: bytes) -> str:
@@ -287,6 +287,118 @@ class Setup(unittest.TestCase):
             rc = pt.run_setup(dst, ask=lambda _q: next(answers), build=False, log=lambda *_: None)
             self.assertEqual(rc, 0)
             self.assertTrue((dst / "data" / "snapshots" / "2026-10-01.json").exists())
+
+
+PW = "correct horse battery"
+
+
+class Encryption(unittest.TestCase):
+    """Exports are encrypted with a password: unreadable without it, tamper-evident, never plain on disk."""
+
+    def test_round_trip_and_fresh_salt_and_nonce(self):
+        a, b = crypto.encrypt_bytes(b"hello", PW), crypto.encrypt_bytes(b"hello", PW)
+        self.assertNotEqual(a, b)                                        # random salt + nonce
+        self.assertEqual(crypto.decrypt_bytes(a, PW), b"hello")
+        self.assertNotIn(b"hello", a)
+
+    def test_wrong_password_and_tampering_are_refused(self):
+        blob = crypto.encrypt_bytes(b"secret data", PW)
+        with self.assertRaises(crypto.CryptoError):
+            crypto.decrypt_bytes(blob, "another password!")
+        for i in (len(crypto.MAGIC) + 4,          # salt
+                  len(crypto.MAGIC) + 20,         # nonce
+                  len(blob) - 1):                 # ciphertext / tag
+            bad = bytearray(blob)
+            bad[i] ^= 1
+            with self.assertRaises(crypto.CryptoError, msg=f"byte {i}"):
+                crypto.decrypt_bytes(bytes(bad), PW)
+
+    def test_hostile_kdf_parameters_are_refused_before_any_work(self):
+        blob = bytearray(crypto.encrypt_bytes(b"x", PW))
+        blob[len(crypto.MAGIC)] = 30                                     # N = 2**30: gigabytes of memory
+        with self.assertRaises(crypto.CryptoError):
+            crypto.decrypt_bytes(bytes(blob), PW)
+
+    def test_password_rules_and_unicode_normalisation(self):
+        with self.assertRaises(ValueError):
+            crypto.check_password("court")
+        with self.assertRaises(ValueError):
+            crypto.check_password("x" * 300)
+        blob = crypto.encrypt_bytes(b"x", "e\u0301t\u00e9-passw0rd")            # decomposed e + accent
+        self.assertEqual(crypto.decrypt_bytes(blob, "\u00e9t\u00e9-passw0rd"), b"x")   # precomposed
+
+    def test_not_ours_is_refused(self):
+        with self.assertRaises(crypto.CryptoError):
+            crypto.decrypt_bytes(b"PK\x03\x04 not an encrypted archive at all", PW)
+
+
+class EncryptedExport(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.a, self.b = Path(self.tmp.name) / "a", Path(self.tmp.name) / "b"
+        self.a.mkdir(), self.b.mkdir()
+        populate(self.a)
+        self.log = lambda *_: None
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_file_is_encrypted_private_and_named_accordingly(self):
+        z = pt.export_data(self.a, password=PW, log=self.log)
+        self.assertTrue(z.name.endswith(".zip.enc"))
+        self.assertEqual(stat.S_IMODE(z.stat().st_mode), 0o600)
+        raw = z.read_bytes()
+        self.assertTrue(crypto.is_encrypted(z))
+        self.assertFalse(zipfile.is_zipfile(z))
+        for needle in (b"profil de test", b"salary-acme", b"manifest.json", b"investor_profile"):
+            self.assertNotIn(needle, raw)
+        self.assertEqual(list((self.a / "exports").glob("*.tmp")), [])           # no plaintext left behind
+
+    def test_round_trip_through_the_password(self):
+        z = pt.export_data(self.a, password=PW, log=self.log)
+        s = pt.import_data(z, self.b, log=self.log, password=PW)
+        self.assertEqual(s["conflicts"], 0)
+        self.assertEqual(s["archive"], str(z))
+        self.assertEqual((self.a / "journal/2026-01-01-note.md").read_bytes(),
+                         (self.b / "journal/2026-01-01-note.md").read_bytes())
+        con = db.connect(self.b / "data" / "finance.db")
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], 1)
+
+    def test_import_needs_the_right_password_and_writes_nothing_without_it(self):
+        z = pt.export_data(self.a, password=PW, log=self.log)
+        with self.assertRaisesRegex(pt.ArchiveError, "mot de passe requis"):
+            pt.import_data(z, self.b, log=self.log)
+        with self.assertRaisesRegex(pt.ArchiveError, "incorrect"):
+            pt.import_data(z, self.b, log=self.log, password="not the password")
+        self.assertFalse((self.b / "profile").exists())
+
+    def test_in_memory_export_is_what_the_web_app_serves(self):
+        blob = pt.export_encrypted_bytes(self.a, PW, include_raw=False, log=self.log)
+        self.assertTrue(blob.startswith(crypto.MAGIC))
+        zf = zipfile.ZipFile(io.BytesIO(crypto.decrypt_bytes(blob, PW)))
+        names = zf.namelist()
+        self.assertFalse(any("data/raw" in n for n in names))
+        self.assertIn("manifest.json", names)
+        self.assertIn("chiffrée", json.loads(zf.read("manifest.json"))["notes"][0])
+
+    def test_a_weak_password_is_refused_before_anything_is_written(self):
+        with self.assertRaises(pt.ArchiveError):
+            pt.export_encrypted_bytes(self.a, "short", log=self.log)
+        with self.assertRaises(pt.ArchiveError):
+            pt.export_data(self.a, out=self.a / "x.enc", password="short", log=self.log)
+        self.assertFalse((self.a / "x.enc").exists())
+
+    def test_setup_asks_the_password_of_an_encrypted_archive(self):
+        z = pt.export_data(self.a, password=PW, log=self.log)
+        shutil.copytree(PROJECT / "reference", self.b / "reference")
+        rc = pt.run_setup(self.b, archive=z, build=False, log=self.log, ask=lambda _q: "",
+                          ask_password=lambda _q: PW)
+        self.assertEqual(rc, 0)
+        self.assertTrue((self.b / "data" / "snapshots" / "2026-10-01.json").exists())
+
+    def test_find_archives_sees_encrypted_ones(self):
+        z = pt.export_data(self.a, password=PW, log=self.log)
+        self.assertIn(z, pt.find_archives(self.a))
 
 
 if __name__ == "__main__":

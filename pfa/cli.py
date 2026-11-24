@@ -5,8 +5,8 @@
   prices [--isin I…]        refresh daily price history of held ETFs/funds (justETF), no Finary call
   rebuild                   drop & rebuild the DB from data/snapshots, data/instruments, manual inputs
   setup [--import ARCHIVE] [--yes]   first-run setup on a fresh clone (folders, data import, DB, web build)
-  export-data [-o FILE] [--no-raw]   ALL the user's data -> one zip archive (no secrets)
-  import-data ARCHIVE [--overwrite] [--dry-run]   restore an archive, then rebuild the database
+  export-data [-o FILE] [--no-raw] [--password-stdin]   ALL the user's data -> one ENCRYPTED archive (no secrets)
+  import-data ARCHIVE [--overwrite] [--dry-run] [--password-stdin]   restore an archive (asks the password if encrypted)
   auth-eulerpool [--from-env|--stdin|--status|--logout]   clé Eulerpool -> trousseau macOS
   enrich [--isin I] [--top 25] [--dry-run] [--refresh] [--status]   constituents + santé des sociétés (Eulerpool)
   fund-companies ISIN | lookthrough | company ISIN [--json]   company-level views (after enrich)
@@ -395,10 +395,35 @@ def cmd_company(args) -> int:
     return _dump(lookthrough.company_view(db.connect(), args.isin, args.as_of), args)
 
 
+def _read_password(args, prompt: str, confirm: bool = False) -> str:
+    """Password from stdin (`--password-stdin`, one line: never argv or environment) or an interactive prompt."""
+    import getpass
+    if args.password_stdin:
+        return sys.stdin.readline().rstrip("\r\n")
+    if not sys.stdin.isatty():
+        raise SystemExit("pas de terminal pour saisir le mot de passe : utilise --password-stdin")
+    pw = getpass.getpass(prompt)
+    if confirm and getpass.getpass("Confirme le mot de passe : ") != pw:
+        raise SystemExit("les deux saisies diffèrent : export annulé")
+    return pw
+
+
 def cmd_export_data(args) -> int:
-    from . import portability as pt
+    from . import crypto, portability as pt
     try:
-        pt.export_data(ROOT, out=Path(args.output) if args.output else None, include_raw=not args.no_raw)
+        pw = _read_password(args, "Mot de passe de chiffrement : ", confirm=True)
+        crypto.check_password(pw)
+        if args.stdout:        # the web app's path: ciphertext on stdout, messages on stderr
+            blob = pt.export_encrypted_bytes(ROOT, pw, include_raw=not args.no_raw,
+                                             log=lambda m: print(m, file=sys.stderr))
+            sys.stdout.buffer.write(blob)
+            sys.stdout.buffer.flush()
+            return 0
+        pt.export_data(ROOT, out=Path(args.output) if args.output else None, include_raw=not args.no_raw,
+                       password=pw)
+    except ValueError as e:
+        print(f"export impossible : {e}", file=sys.stderr)
+        return 2
     except pt.ArchiveError as e:
         print(f"export impossible : {e}", file=sys.stderr)
         return 2
@@ -406,9 +431,11 @@ def cmd_export_data(args) -> int:
 
 
 def cmd_import_data(args) -> int:
-    from . import portability as pt
+    from . import crypto, portability as pt
     try:
-        pt.import_data(Path(args.archive), ROOT, overwrite=args.overwrite, dry_run=args.dry_run)
+        archive = Path(args.archive)
+        pw = _read_password(args, "Mot de passe de l'archive : ") if crypto.is_encrypted(archive) else None
+        pt.import_data(archive, ROOT, overwrite=args.overwrite, dry_run=args.dry_run, password=pw)
     except pt.ImportConflict as e:
         print(e, file=sys.stderr)
         return 3
@@ -687,13 +714,17 @@ def main(argv=None) -> int:
     s = sub.add_parser("rebuild"); s.set_defaults(fn=cmd_rebuild)
     s = sub.add_parser("prices"); s.add_argument("--isin", nargs="*"); s.set_defaults(fn=cmd_prices)
     s = sub.add_parser("export-data")
-    s.add_argument("-o", "--output", help="chemin de l'archive (défaut : exports/pfa-export-<date>.zip)")
+    s.add_argument("-o", "--output", help="chemin de l'archive (défaut : exports/pfa-export-<date>.zip.enc)")
     s.add_argument("--no-raw", action="store_true", help="sans les réponses brutes d'API (archive plus légère)")
+    s.add_argument("--password-stdin", action="store_true",
+                   help="lit le mot de passe de chiffrement sur l'entrée standard (une ligne)")
+    s.add_argument("--stdout", action="store_true", help="écrit l'archive chiffrée sur la sortie standard (usage interne)")
     s.set_defaults(fn=cmd_export_data)
     s = sub.add_parser("import-data")
     s.add_argument("archive")
     s.add_argument("--overwrite", action="store_true", help="remplacer les fichiers existants (anciens sauvegardés)")
     s.add_argument("--dry-run", action="store_true", help="valider l'archive et montrer ce qui serait écrit")
+    s.add_argument("--password-stdin", action="store_true", help="mot de passe d'une archive chiffrée, sur stdin")
     s.set_defaults(fn=cmd_import_data)
     s = sub.add_parser("setup")
     s.add_argument("--import", dest="archive", help="archive de données à importer (sinon : question)")

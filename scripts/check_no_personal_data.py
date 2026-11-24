@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DENYLIST = ROOT / ".privacy-denylist"
 
 FORBIDDEN_PATH = re.compile(
-    r"^(data|journal|dashboards|exports|import)/|^\.env|\.(zip|db|pem|key)$|^PLAN-.*\.md$|^SPEC-.*\.md$|^\.privacy-denylist$")
+    r"^(data|journal|dashboards|exports|import)/|^\.env|\.(zip|enc|db|pem|key)$|^PLAN-.*\.md$|^SPEC-.*\.md$|^\.privacy-denylist$")
 PROFILE_OK = re.compile(r"^profile/[^/]+\.example\.[A-Za-z0-9]+$")
 SKIP_CONTENT = re.compile(r"(^pnpm-lock\.yaml$|\.(png|jpg|jpeg|gif|ico|woff2?|ttf|svg|tsbuildinfo)$|^scripts/check_no_personal_data\.py$)")
 

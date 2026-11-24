@@ -16,6 +16,7 @@
 /exports/
 /import/
 *.zip
+*.enc
 *.db
 *.db-*
 *.rebuild-backup
