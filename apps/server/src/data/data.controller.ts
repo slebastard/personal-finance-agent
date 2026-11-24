@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { DataService } from './data.service';
 import { ExportService } from './export.service';
 import { ImportService } from './import.service';
+import { SyncService } from './sync.service';
 import { DomainError, badRequest } from '../common/http-error.filter';
 
 const exportBody = z.object({
@@ -52,7 +53,7 @@ const stamp = (d = new Date()) => d.toISOString().replace(/[-:]/g, '').replace(/
 @Controller('data')
 export class DataController {
   constructor(private readonly data: DataService, private readonly exporter: ExportService,
-              private readonly importer: ImportService) {}
+              private readonly importer: ImportService, private readonly syncer: SyncService) {}
 
   @Get('snapshots')
   snapshots() { return this.data.snapshots(); }
@@ -70,6 +71,15 @@ export class DataController {
     res.setHeader('Content-Disposition', `attachment; filename="pfa-export-${stamp()}.zip.enc"`);
     res.setHeader('Cache-Control', 'no-store');
     res.send(blob);
+  }
+
+  /** Starts `pfa sync` and answers when it is done (can take a minute). No body is read: it only needs the same
+   *  loopback + JSON guards as the other writes, so a page from elsewhere cannot trigger it. */
+  @Post('sync')
+  @HttpCode(200)
+  sync(@Req() req: Request) {
+    assertLocalCaller(req);
+    return this.syncer.run();
   }
 
   /** Body: raw bytes, see `parseImportFrame`. `?overwrite=1` replaces differing files (the old ones are backed up). */

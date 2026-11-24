@@ -275,6 +275,9 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px
 .pill.warn { border-color: var(--warn); color: var(--text-primary); }
 .btn { display: inline-flex; align-items: center; gap: 8px; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 .btn.primary { background: var(--accent-wash); color: var(--accent-text); border-color: transparent; font-weight: 500; }
 .btn svg { width: 16px; height: 16px; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;

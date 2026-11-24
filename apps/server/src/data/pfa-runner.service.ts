@@ -10,10 +10,10 @@ export interface PfaResult { code: number; stdout: Buffer; stderr: string }
 
 /**
  * Runs the Python oracle (`python3 -m pfa …`) for the operations that WRITE or move the user's data
- * (export, import). Python keeps the write path and the formats; the server only relays.
+ * (export, import, sync). Python keeps the write path and the formats; the server only relays.
  *
  * One job at a time: an export refreshes data/transactions.jsonl and an import rewrites files and
- * rebuilds the database, so they must never overlap.
+ * rebuilds the database, and a sync loads a snapshot: they must never overlap.
  *
  * Secrets go on the child's STDIN only — never argv (visible in `ps`), never the environment, never a log line.
  */
@@ -22,10 +22,15 @@ export class PfaRunner {
   private busy = false;
 
   async run(args: string[], stdin: string): Promise<PfaResult> {
+    return this.exclusive((run) => run(args, stdin));
+  }
+
+  /** Several commands under ONE hold of the lock (e.g. `sync`, then read what it recorded). */
+  async exclusive<T>(job: (run: (args: string[], stdin?: string) => Promise<PfaResult>) => Promise<T>): Promise<T> {
     if (this.busy) throw new DomainError('BUSY', 'une opération sur les données est déjà en cours', 409);
     this.busy = true;
     try {
-      return await this.spawnPfa(args, stdin);
+      return await job((args, stdin = '') => this.spawnPfa(args, stdin));
     } finally {
       this.busy = false;
     }

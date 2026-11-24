@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeftRight, CalendarClock, Database, LayoutDashboard, Monitor, Moon, Sprout, Sun } from 'lucide-react';
 import { api } from '../api/client';
 import { PORTFOLIO_SECTIONS } from './portfolioSections';
+import { SyncButton } from '../components/SyncButton';
 import { useTheme, type ThemePref } from '../theme/ThemeProvider';
 
 const SECTIONS = [
@@ -96,6 +97,7 @@ function Topbar() {
     <header className="topbar">
       <h1>{title}</h1>
       <div className="topbar-right">
+        <SyncButton />
         {meta?.latestAsOf && (
           <span className="chip-info" title="Date de valorisation du dernier snapshot Finary">
             <CalendarClock aria-hidden /> Données au {dateFr(meta.latestAsOf)}

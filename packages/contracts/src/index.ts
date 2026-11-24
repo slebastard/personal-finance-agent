@@ -282,6 +282,19 @@ export interface SnapshotRowDto {
 /** POST /data/export body. The password is required (min 10 characters) and is never stored or logged. */
 export interface ExportRequestDto { password: string; includeRaw?: boolean }
 
+/** Outcome of POST /data/sync (`pfa sync`, as the /snapshot skill runs it). Fields come from the run ledger. */
+export interface SyncResultDto {
+  runId: string | null;
+  /** Valuation date of the snapshot just loaded (the oldest bank sync: it can lag today). */
+  asOf: string | null;
+  totalValue: number | null; overviewTotal: number | null; reconGap: number | null;
+  oldestSync: string | null;
+  /** Warnings printed by the sync (e.g. a bank connection in error: values possibly stale). */
+  warnings: string[];
+  /** Instruments still needing a /lookup; null when it could not be read. */
+  gapCount: number | null;
+}
+
 /** Outcome of POST /data/import. `replaced` = existing files whose content differed (backed up first). */
 export interface ImportResultDto {
   createdAt: string | null;

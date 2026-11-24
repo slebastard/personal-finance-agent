@@ -5,9 +5,10 @@ import { DataRepository } from './data.repository';
 import { ExportService } from './export.service';
 import { ImportService } from './import.service';
 import { PfaRunner } from './pfa-runner.service';
+import { SyncService } from './sync.service';
 
 @Module({
   controllers: [DataController],
-  providers: [DataService, DataRepository, PfaRunner, ExportService, ImportService],
+  providers: [DataService, DataRepository, PfaRunner, ExportService, ImportService, SyncService],
 })
 export class DataModule {}

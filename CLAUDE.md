@@ -142,6 +142,11 @@ Typical session: `pfa sync` → `/lookup` (if gaps) → `/review` or `/advise`.
   (password in no URL/header), parked in a 0700 temp folder, and `pfa import-data --json --password-stdin` does the
   rest (decrypt, validate as untrusted input, back up what it replaces, rebuild the DB). Existing files that differ are
   a 409 until the user ticks "replace". One export/import at a time (`PfaRunner`).
+- **"Synchroniser" button (top bar, every page)** — confirms, then `POST /data/sync` runs `pfa sync` on the server (same
+  command as the /snapshot skill; Finary stays read-only), then reads the result with `pfa runs --json` and `pfa gaps`.
+  Failures come back as a message (a missing Finary login says to run `pfa auth` in a terminal, which needs a browser).
+  Same loopback/JSON guards and one-job-at-a-time lock (`PfaRunner`) as export/import. Tests use a stand-in for Python:
+  a real sync must never run in a test.
 - **Time series** — `report.timeseries` (+ `history` for the total, + `instrument.price_series`). `market` = lines with a
   price history, indexed to 100 on 2026-01-01, one point per month since 2024-12 plus one per week over the last 3
   months; `synced` = every other line, its € value at each sync (one point per sync, purchases/withdrawals included).

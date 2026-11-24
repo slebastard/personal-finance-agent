@@ -26,6 +26,11 @@ async function bootstrap() {
   }
   // 127.0.0.1 only: this serves personal financial data and has no authentication (v1).
   await app.listen(config.port, '127.0.0.1');
+  // Node closes an idle keep-alive socket after 5 s; a client reusing it at that very moment gets ECONNRESET
+  // (seen when a page or a test pauses a few seconds between two requests). Longer than any client's idle time.
+  const http = app.getHttpServer();
+  http.keepAliveTimeout = 65_000;
+  http.headersTimeout = 66_000;
   new Logger('bootstrap').log(`http://127.0.0.1:${config.port}/api/v1  ·  db=${config.dbPath}`);
 }
 bootstrap();

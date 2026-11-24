@@ -1,6 +1,6 @@
 import type {
   CompanyDto, FlowsDto, FundCompaniesDto, GlossaryEntry, InstrumentDto, LearnPromptDto,
-  ImportResultDto, LookthroughDto, MetaDto, ReportDto, SavingsCapacityDto, SnapshotRowDto, SubscriptionsDto, TransactionDto, ApiError,
+  ImportResultDto, LookthroughDto, MetaDto, ReportDto, SavingsCapacityDto, SnapshotRowDto, SubscriptionsDto, SyncResultDto, TransactionDto, ApiError,
 } from '@pfa/contracts';
 
 /**
@@ -83,6 +83,16 @@ export const api = {
       throw Object.assign(new Error(err?.message ?? `HTTP ${res.status} sur /data/import`), { code: err?.code });
     }
     return res.json() as Promise<ImportResultDto>;
+  },
+  /** Runs `pfa sync` on the server and answers when it is done (can take a minute). */
+  sync: async (): Promise<SyncResultDto> => {
+    const res = await fetch(`${BASE}/data/sync`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as ApiError | null;
+      throw new Error(body?.error?.message ?? `HTTP ${res.status} sur /data/sync`);
+    }
+    return res.json() as Promise<SyncResultDto>;
   },
   subscriptions: () => get<SubscriptionsDto>('/flows/subscriptions'),
   savingsCapacity: () => get<SavingsCapacityDto>('/flows/savings-capacity'),
