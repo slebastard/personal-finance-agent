@@ -12,6 +12,8 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { logger: ['log', 'warn', 'error'] });
   app.useGlobalFilters(new HttpErrorFilter());
   app.setGlobalPrefix('api/v1');
+  // the encrypted archive of an import arrives as raw bytes (see data.controller.ts); registered before the routes
+  app.use('/api/v1/data/import', express.raw({ type: 'application/octet-stream', limit: '1gb' }));
   // Serve the built client from the same origin, so production needs no proxy and no CORS.
   if (existsSync(join(config.webDir, 'index.html'))) {
     app.use(express.static(config.webDir));

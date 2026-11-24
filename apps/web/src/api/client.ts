@@ -1,6 +1,6 @@
 import type {
   CompanyDto, FlowsDto, FundCompaniesDto, GlossaryEntry, InstrumentDto, LearnPromptDto,
-  LookthroughDto, MetaDto, ReportDto, SavingsCapacityDto, SnapshotRowDto, SubscriptionsDto, TransactionDto, ApiError,
+  ImportResultDto, LookthroughDto, MetaDto, ReportDto, SavingsCapacityDto, SnapshotRowDto, SubscriptionsDto, TransactionDto, ApiError,
 } from '@pfa/contracts';
 
 /**
@@ -69,6 +69,20 @@ export const api = {
     }
     const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
     return { blob: await res.blob(), filename: name ?? 'pfa-export.zip.enc' };
+  },
+  /** Import of an encrypted export. Raw upload framed as `uint16 N | password | archive` (see the server),
+   *  so the password is never in a URL or a header. `code` on the thrown error lets the UI react to a conflict. */
+  importData: async (file: File, password: string, overwrite: boolean): Promise<ImportResultDto> => {
+    const pw = new TextEncoder().encode(password);
+    const body = new Blob([new Uint8Array([pw.length >> 8, pw.length & 255]), pw, file]);
+    const res = await fetch(`${BASE}/data/import${overwrite ? '?overwrite=1' : ''}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body,
+    });
+    if (!res.ok) {
+      const err = ((await res.json().catch(() => null)) as ApiError | null)?.error;
+      throw Object.assign(new Error(err?.message ?? `HTTP ${res.status} sur /data/import`), { code: err?.code });
+    }
+    return res.json() as Promise<ImportResultDto>;
   },
   subscriptions: () => get<SubscriptionsDto>('/flows/subscriptions'),
   savingsCapacity: () => get<SavingsCapacityDto>('/flows/savings-capacity'),

@@ -3,10 +3,11 @@ import { DataController } from './data.controller';
 import { DataService } from './data.service';
 import { DataRepository } from './data.repository';
 import { ExportService } from './export.service';
+import { ImportService } from './import.service';
 import { PfaRunner } from './pfa-runner.service';
 
 @Module({
   controllers: [DataController],
-  providers: [DataService, DataRepository, PfaRunner, ExportService],
+  providers: [DataService, DataRepository, PfaRunner, ExportService, ImportService],
 })
 export class DataModule {}

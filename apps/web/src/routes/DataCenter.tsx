@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Download, Lock, Check } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Download, Lock, Check, Upload } from 'lucide-react';
 import { api } from '../api/client';
 import { eur } from '../api/format';
 import { Card } from '../components/ui';
@@ -17,6 +17,13 @@ declare global {
 }
 
 const MIN_LEN = 10;
+/** First bytes of every encrypted export (pfa/crypto.py). Checked here so a wrong file is refused before any password prompt. */
+const MAGIC = 'PFAENC1\n';
+async function isEncryptedExport(file: File): Promise<boolean> {
+  const head = new Uint8Array(await file.slice(0, MAGIC.length).arrayBuffer());
+  return head.length === MAGIC.length && [...head].every((b, i) => b === MAGIC.charCodeAt(i));
+}
+const size = (b: number) => (b >= 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} Mo` : `${Math.round(b / 1024)} Ko`);
 const two = (n: number) => String(n).padStart(2, '0');
 const defaultName = (d = new Date()) =>
   `pfa-export-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.zip.enc`;
@@ -121,11 +128,92 @@ function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone: (msg: 
   );
 }
 
+function ImportDialog({ file, onClose, onDone }:
+  { file: File; onClose: () => void; onDone: (msg: string) => void }) {
+  const qc = useQueryClient();
+  const [pw, setPw] = useState('');
+  const [overwrite, setOverwrite] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ message: string; conflict: boolean } | null>(null);
+  const ready = pw.length >= MIN_LEN && !busy;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ready) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.importData(file, pw, overwrite);
+      setPw('');
+      await qc.invalidateQueries();                           // the whole database was rebuilt: refetch everything
+      onDone(`Import terminé : ${r.new} fichier${r.new > 1 ? 's' : ''} ajouté${r.new > 1 ? 's' : ''}, ${r.replaced} remplacé${r.replaced > 1 ? 's' : ''}, `
+        + `${r.identical} déjà à jour — base reconstruite.`
+        + (r.backup ? ` Anciennes versions sauvegardées dans ${r.backup}.` : ''));
+    } catch (err) {
+      setError({ message: err instanceof Error ? err.message : String(err),
+                 conflict: (err as { code?: string }).code === 'IMPORT_CONFLICT' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <form className="card modal" role="dialog" aria-modal="true" aria-labelledby="import-title" onSubmit={submit}>
+        <h2 id="import-title">Importer un export chiffré</h2>
+        <p className="cap"><b>{file.name}</b> · {size(file.size)} — export chiffré reconnu. Saisis son mot de passe pour le déchiffrer.</p>
+        <label className="field">Mot de passe de l'export
+          <input type="password" autoComplete="current-password" value={pw} autoFocus
+                 onChange={(e) => setPw(e.target.value)} disabled={busy} />
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} disabled={busy} />
+          Remplacer les fichiers existants qui diffèrent (les anciennes versions sont sauvegardées dans data/.import-backup-…)
+        </label>
+        {error && (
+          <p className="note" role="alert">
+            {error.conflict
+              ? <>{error.message.replace(/ Relance avec --overwrite.*$/, '')} Coche « Remplacer les fichiers existants » pour les écraser.</>
+              : <>Import impossible : {error.message}</>}
+          </p>)}
+        <p className="cap">
+          L'import reconstruit la base à partir des fichiers de l'export : ça peut prendre quelques secondes.
+          Les secrets (jetons Finary, clés) ne font pas partie des exports et ne sont pas touchés.
+        </p>
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>Annuler</button>
+          <button type="submit" className="btn primary" disabled={!ready}>
+            <Upload aria-hidden /> {busy ? 'Import en cours…' : 'Déchiffrer et importer'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 export default function DataCenter() {
   const snaps = useQuery({ queryKey: ['snapshots'], queryFn: api.snapshots });
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [chosen, setChosen] = useState<File | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [importDone, setImportDone] = useState<string | null>(null);
+
+  async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';                                     // choosing the same file again must re-trigger
+    if (!file) return;
+    setImportDone(null);
+    setRefusal(null);
+    if (!(await isEncryptedExport(file))) {
+      setRefusal(`« ${file.name} » n'est pas un export chiffré de cette application : import refusé.`);
+      return;
+    }
+    setChosen(file);
+  }
+
   return (
     <>
       <header className="app">
@@ -149,6 +237,19 @@ export default function DataCenter() {
 
       {open && <ExportDialog onClose={() => { setOpen(false); opener.current?.focus(); }}
                              onDone={(m) => { setDone(m); setOpen(false); opener.current?.focus(); }} />}
+
+      <Card title="Importer des données"
+            caption="Restaure tes données depuis un export chiffré (cette machine ou une autre). Un explorateur de fichiers s'ouvre ; le fichier doit être un export chiffré de cette application, puis le mot de passe est demandé.">
+        <input ref={picker} type="file" hidden onChange={onPick} aria-label="Choisir un export chiffré" />
+        <button type="button" className="btn" onClick={() => picker.current?.click()}>
+          <Upload aria-hidden /> Importer…
+        </button>
+        {refusal && <p className="note" role="alert" style={{ marginTop: 12 }}>{refusal}</p>}
+        {importDone && <p className="note" role="status" style={{ marginTop: 12 }}><Check aria-hidden size={14} /> {importDone}</p>}
+      </Card>
+
+      {chosen && <ImportDialog file={chosen} onClose={() => setChosen(null)}
+                               onDone={(m) => { setImportDone(m); setChosen(null); }} />}
 
       <Card title="Snapshots disponibles"
             caption={snaps.data ? `${snaps.data.length} snapshots · du plus récent au plus ancien` : undefined} wide>

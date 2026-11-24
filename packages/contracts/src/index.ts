@@ -282,6 +282,14 @@ export interface SnapshotRowDto {
 /** POST /data/export body. The password is required (min 10 characters) and is never stored or logged. */
 export interface ExportRequestDto { password: string; includeRaw?: boolean }
 
+/** Outcome of POST /data/import. `replaced` = existing files whose content differed (backed up first). */
+export interface ImportResultDto {
+  createdAt: string | null;
+  files: number; new: number; identical: number; replaced: number;
+  /** Folder holding the previous versions of replaced files, when any. */
+  backup: string | null;
+}
+
 /** Recurring subscriptions detected in the spending (heuristic: candidates to confirm, not a verdict). */
 export interface SubscriptionsDto {
   asOf: string;

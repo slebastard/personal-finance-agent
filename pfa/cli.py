@@ -432,17 +432,27 @@ def cmd_export_data(args) -> int:
 
 
 def cmd_import_data(args) -> int:
+    """`--json` is the web app's path: progress on stderr, ONE JSON document on stdout (result or error)."""
     from . import crypto, portability as pt
+    log = (lambda m: print(m, file=sys.stderr)) if args.json else print
+
+    def fail(code: str, message: str, status: int, **extra) -> int:
+        if args.json:
+            print(json.dumps({"ok": False, "code": code, "message": message, **extra}, ensure_ascii=False))
+        else:
+            print(message, file=sys.stderr)
+        return status
+
     try:
         archive = Path(args.archive)
         pw = _read_password(args, "Mot de passe de l'archive : ") if crypto.is_encrypted(archive) else None
-        pt.import_data(archive, ROOT, overwrite=args.overwrite, dry_run=args.dry_run, password=pw)
+        summary = pt.import_data(archive, ROOT, overwrite=args.overwrite, dry_run=args.dry_run, password=pw, log=log)
     except pt.ImportConflict as e:
-        print(e, file=sys.stderr)
-        return 3
+        return fail("conflict", str(e), 3, conflicts=e.count)
     except pt.ArchiveError as e:
-        print(f"archive refusée : {e}", file=sys.stderr)
-        return 2
+        return fail("refused", f"archive refusée : {e}", 2)
+    if args.json:
+        print(json.dumps({"ok": True, **summary}, ensure_ascii=False))
     return 0
 
 
@@ -739,6 +749,7 @@ def main(argv=None) -> int:
     s.add_argument("--overwrite", action="store_true", help="remplacer les fichiers existants (anciens sauvegardés)")
     s.add_argument("--dry-run", action="store_true", help="valider l'archive et montrer ce qui serait écrit")
     s.add_argument("--password-stdin", action="store_true", help="mot de passe d'une archive chiffrée, sur stdin")
+    s.add_argument("--json", action="store_true", help="résultat en JSON sur stdout (usage interne : application web)")
     s.set_defaults(fn=cmd_import_data)
     s = sub.add_parser("setup")
     s.add_argument("--import", dest="archive", help="archive de données à importer (sinon : question)")

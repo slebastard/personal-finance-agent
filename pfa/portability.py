@@ -79,6 +79,7 @@ class ArchiveError(RuntimeError):
 
 class ImportConflict(RuntimeError):
     """The destination already holds different files. Re-run with --overwrite to replace them."""
+    count = 0
 
 
 # --------------------------------------------------------------------------- shared helpers
@@ -400,8 +401,10 @@ def import_data(archive: Path, root: Path = ROOT, overwrite: bool = False, dry_r
         f"({len(plan_new)} nouveaux, {len(plan_same)} identiques, {len(plan_conflict)} différents)")
     if plan_conflict and not overwrite:
         shown = ", ".join(plan_conflict[:5]) + (" …" if len(plan_conflict) > 5 else "")
-        raise ImportConflict(f"{len(plan_conflict)} fichier(s) existent déjà avec un contenu différent ({shown}). "
+        err = ImportConflict(f"{len(plan_conflict)} fichier(s) existent déjà avec un contenu différent ({shown}). "
                              "Relance avec --overwrite pour les remplacer (les anciens sont sauvegardés).")
+        err.count = len(plan_conflict)
+        raise err
     if dry_run:
         log("  --dry-run : rien n'a été écrit")
         return summary

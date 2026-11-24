@@ -396,6 +396,41 @@ class EncryptedExport(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue((self.b / "data" / "snapshots" / "2026-10-01.json").exists())
 
+    def test_a_conflict_reports_how_many_files_differ(self):
+        z = pt.export_data(self.a, password=PW, log=self.log)
+        pt.import_data(z, self.b, rebuild=False, log=self.log, password=PW)
+        (self.b / "journal" / "2026-01-01-note.md").write_text("modifié ici")
+        with self.assertRaises(pt.ImportConflict) as cm:
+            pt.import_data(z, self.b, rebuild=False, log=self.log, password=PW)
+        self.assertEqual(cm.exception.count, 1)
+
+    def test_cli_json_is_what_the_web_app_parses(self):
+        z = pt.export_data(self.a, password=PW, log=self.log)
+        shutil.copytree(PROJECT / "reference", self.b / "reference")
+        env = {**os.environ, "PFA_ROOT": str(self.b), "PYTHONPATH": str(PROJECT)}
+
+        def run(password, *extra):
+            return subprocess.run([sys.executable, "-m", "pfa", "import-data", str(z), "--password-stdin", "--json", *extra],
+                                  env=env, cwd=PROJECT, input=password + "\n", capture_output=True, text=True)
+
+        bad = run("not the password")
+        self.assertEqual(bad.returncode, 2)
+        doc = json.loads(bad.stdout)                                  # exactly ONE JSON document on stdout
+        self.assertEqual((doc["ok"], doc["code"]), (False, "refused"))
+        self.assertIn("incorrect", doc["message"])
+        ok = run(PW)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        doc = json.loads(ok.stdout)
+        self.assertTrue(doc["ok"])
+        self.assertGreater(doc["new"], 0)
+        self.assertEqual(doc["conflicts"], 0)
+        (self.b / "journal" / "2026-01-01-note.md").write_text("modifié ici")
+        c = run(PW)
+        self.assertEqual(c.returncode, 3)
+        doc = json.loads(c.stdout)
+        self.assertEqual((doc["code"], doc["conflicts"]), ("conflict", 1))
+        self.assertEqual(run(PW, "--overwrite").returncode, 0)
+
     def test_find_archives_sees_encrypted_ones(self):
         z = pt.export_data(self.a, password=PW, log=self.log)
         self.assertIn(z, pt.find_archives(self.a))

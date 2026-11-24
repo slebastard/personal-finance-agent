@@ -137,6 +137,11 @@ Typical session: `pfa sync` → `/lookup` (if gaps) → `/review` or `/advise`.
   (File System Access API, Chromium; otherwise a normal download), and the server runs `pfa export-data --stdout
   --password-stdin`: the password goes on the child's stdin only (never argv/env/logs) and the ciphertext is built in
   memory. The endpoint refuses non-loopback origins and non-JSON requests. Never print or store a user's password.
+  **Import** (same tab): the browser's file picker, then the page checks the file starts with the `PFAENC1` magic and
+  refuses anything else BEFORE asking for the password; the upload is raw bytes framed `uint16 N | password | archive`
+  (password in no URL/header), parked in a 0700 temp folder, and `pfa import-data --json --password-stdin` does the
+  rest (decrypt, validate as untrusted input, back up what it replaces, rebuild the DB). Existing files that differ are
+  a 409 until the user ticks "replace". One export/import at a time (`PfaRunner`).
 - **Time series** — `report.timeseries` (+ `history` for the total, + `instrument.price_series`). `market` = lines with a
   price history, indexed to 100 on 2026-01-01, one point per month since 2024-12 plus one per week over the last 3
   months; `synced` = every other line, its € value at each sync (one point per sync, purchases/withdrawals included).
