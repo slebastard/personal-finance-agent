@@ -1,6 +1,6 @@
 import type {
   CompanyDto, FlowsDto, FundCompaniesDto, GlossaryEntry, InstrumentDto, LearnPromptDto,
-  LookthroughDto, MetaDto, ReportDto, SavingsCapacityDto, SubscriptionsDto, TransactionDto, ApiError,
+  LookthroughDto, MetaDto, ReportDto, SavingsCapacityDto, SnapshotRowDto, SubscriptionsDto, TransactionDto, ApiError,
 } from '@pfa/contracts';
 
 /**
@@ -55,6 +55,21 @@ export const api = {
   transactions: (p: Period & Query) =>
     get<{ from: string; to: string; total: number; rows: TransactionDto[] }>(
       '/flows/transactions', p),
+  snapshots: () => get<SnapshotRowDto[]>('/data/snapshots'),
+  /** Encrypted archive of all the data, built by the server (Python oracle). The password is sent once,
+   *  in the body of a loopback request, and is never kept. */
+  exportData: async (password: string, includeRaw: boolean): Promise<{ blob: Blob; filename: string }> => {
+    const res = await fetch(`${BASE}/data/export`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password, includeRaw }),
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as ApiError | null;
+      throw new Error(body?.error?.message ?? `HTTP ${res.status} sur /data/export`);
+    }
+    const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
+    return { blob: await res.blob(), filename: name ?? 'pfa-export.zip.enc' };
+  },
   subscriptions: () => get<SubscriptionsDto>('/flows/subscriptions'),
   savingsCapacity: () => get<SavingsCapacityDto>('/flows/savings-capacity'),
 };

@@ -273,6 +273,20 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px
 /* ---------- small things ----------------------------------------------------------------- */
 .pill { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); }
 .pill.warn { border-color: var(--warn); color: var(--text-primary); }
+.btn { display: inline-flex; align-items: center; gap: 8px; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.primary { background: var(--accent-wash); color: var(--accent-text); border-color: transparent; font-weight: 500; }
+.btn svg { width: 16px; height: 16px; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+  background: rgba(10, 14, 20, .45); padding: 16px; }
+.modal { width: min(460px, 100%); display: flex; flex-direction: column; gap: 12px; box-shadow: 0 24px 64px rgba(0, 0, 0, .3); }
+.modal .field { display: grid; gap: 4px; font-size: 13px; color: var(--text-secondary); }
+.modal input[type="password"] { font: inherit; font-size: 14px; padding: 9px 12px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--card); color: var(--text-primary); }
+.modal .check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--text-secondary); }
+.modal .check input { margin-top: 3px; }
+.modal .cap { margin: 0; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .note { font-size: 13px; line-height: 1.55; color: var(--text-secondary); background: var(--inset); border-radius: 14px; padding: 12px 14px; margin: 0; }
 .loading { opacity: .55; transition: opacity .15s; }
 

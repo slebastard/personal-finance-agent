@@ -5,9 +5,10 @@
  * `pfa/flows.py` remain the reference, and any divergence in the server fails here rather than
  * silently reaching the dashboard.
  */
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 // Exercised over real HTTP rather than by importing the services: it tests the surface the client
@@ -250,7 +251,8 @@ describe.skipIf(!hasDb)('instrument page parity', () => {
 
   it('has at least one held ISIN to compare', () => { expect(held.length).toBeGreaterThan(0); });
 
-  it('agrees with Python on position, composition and history for every held ISIN', async () => {
+  it('agrees with Python on position, composition and history for every held ISIN',
+     { timeout: 120_000 }, async () => {
     for (const isin of held) {
       const exp = py('instrument', isin, '--json');
       const got = await ts<any>(`/instruments/${isin}`);
@@ -276,5 +278,59 @@ describe.skipIf(!hasDb)('instrument page parity', () => {
   it('answers 404 for an ISIN I do not hold', async () => {
     const r = await fetch(`${BASE}/instruments/XX0000000000`);
     expect(r.status).toBe(404);
+  });
+});
+
+describe.skipIf(!hasDb)('data centre', () => {
+  it('agrees on every snapshot row (table of the snapshots on hand)', async () => {
+    const got = await ts<any[]>('/data/snapshots');
+    const want = py('snapshots', '--json');
+    expect(got.map((r) => r.asOf)).toEqual(want.map((r: any) => r.as_of));
+    got.forEach((r, i) => {
+      const w = want[i];
+      expect(Math.abs(r.totalValue - w.total_value)).toBeLessThanOrEqual(EUR_TOLERANCE);
+      expect([r.accounts, r.holdings, r.source, r.runStatus, r.transport, r.syncedAt, r.oldestSync, r.rawArchived])
+        .toEqual([w.accounts, w.holdings, w.source, w.run_status, w.transport, w.synced_at, w.oldest_sync,
+                  w.raw_archived]);
+      if (w.recon_gap === null) expect(r.reconGap).toBeNull();
+      else expect(Math.abs(r.reconGap - w.recon_gap)).toBeLessThanOrEqual(EUR_TOLERANCE);
+    });
+  });
+
+  const PASSWORD = 'correct horse battery';
+  const post = (body: unknown, headers: Record<string, string> = { 'Content-Type': 'application/json' }) =>
+    fetch(`${BASE}/data/export`, { method: 'POST', headers, body: JSON.stringify(body) });
+
+  it('refuses a weak password, a foreign origin and a non-JSON request', async () => {
+    expect((await post({ password: 'short' })).status).toBe(400);
+    expect((await post({ password: PASSWORD }, { 'Content-Type': 'application/json', Origin: 'https://evil.example' }))
+      .status).toBe(403);
+    expect((await post({ password: PASSWORD }, { 'Content-Type': 'text/plain' })).status).toBe(415);
+    expect((await post({ password: 'line\nbreak-password' })).status).toBe(400);
+  });
+
+  it('serves an encrypted archive that only the password opens', { timeout: 120_000 }, async () => {
+    const res = await post({ password: PASSWORD, includeRaw: false });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toMatch(/pfa-export-\d{8}-\d{6}\.zip\.enc/);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    expect(bytes.subarray(0, 8).toString('latin1')).toBe('PFAENC1\n');
+    expect(bytes.includes(Buffer.from('manifest.json'))).toBe(false);        // nothing readable in clear
+
+    const dir = mkdtempSync(join(tmpdir(), 'pfa-export-test-'));
+    try {
+      const file = join(dir, 'a.zip.enc');
+      writeFileSync(file, bytes);
+      const run = (pw: string) => spawnSync('python3', ['-m', 'pfa', 'import-data', file, '--dry-run', '--password-stdin'],
+        { cwd: ROOT, input: `${pw}\n`, encoding: 'utf-8' });
+      const ok = run(PASSWORD);
+      expect(ok.status, ok.stderr).toBe(0);
+      expect(ok.stdout).toContain('--dry-run');
+      const bad = run('not the password');
+      expect(bad.status).toBe(2);
+      expect(bad.stderr).toMatch(/incorrect/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -83,6 +83,34 @@ def positions(con, as_of: str) -> list[dict]:
     return out
 
 
+# --------------------------------------------------------------------------- snapshots on hand
+
+def snapshots_overview(con, root=None) -> list[dict]:
+    """One row per synchronisation snapshot, newest first: what the Data Centre table lists.
+    `raw_archived` = the verbatim API responses of that day are still under data/raw/<as_of>/."""
+    from pathlib import Path
+    from . import ROOT
+    raw = Path(root or ROOT) / "data" / "raw"
+    out = []
+    for r in con.execute(
+            "SELECT s.as_of, s.source, s.total_value, s.loaded_at, r.run_id, r.status, r.started_at, "
+            "r.transport, r.recon_gap, r.oldest_sync, "
+            "(SELECT COUNT(*) FROM account_values v WHERE v.as_of=s.as_of) AS accounts, "
+            "(SELECT COUNT(*) FROM holdings h WHERE h.as_of=s.as_of) AS holdings "
+            "FROM snapshots s LEFT JOIN runs r ON r.run_id=s.run_id ORDER BY s.as_of DESC"):
+        d = raw / r["as_of"]
+        out.append({
+            "as_of": r["as_of"], "total_value": round(r["total_value"], 2) if r["total_value"] is not None else None,
+            "source": r["source"], "accounts": r["accounts"], "holdings": r["holdings"],
+            "run_id": r["run_id"], "run_status": r["status"], "transport": r["transport"],
+            "synced_at": r["started_at"] or r["loaded_at"],
+            "recon_gap": None if r["recon_gap"] is None else round(r["recon_gap"], 2),
+            "oldest_sync": r["oldest_sync"],
+            "raw_archived": d.is_dir() and any(d.iterdir()),
+        })
+    return out
+
+
 # --------------------------------------------------------------------------- variations per line
 
 # label -> (unit, n) looking back from the valuation date: L7D, LM, L3M, LY

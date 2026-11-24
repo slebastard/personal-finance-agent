@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeftRight, CalendarClock, LayoutDashboard, Monitor, Moon, Sprout, Sun } from 'lucide-react';
+import { ArrowLeftRight, CalendarClock, Database, LayoutDashboard, Monitor, Moon, Sprout, Sun } from 'lucide-react';
 import { api } from '../api/client';
 import { PORTFOLIO_SECTIONS } from './portfolioSections';
 import { useTheme, type ThemePref } from '../theme/ThemeProvider';
@@ -11,10 +11,11 @@ const SECTIONS = [
     // the dashboard owns the asset pages too: a line or a company is "inside" Patrimoine
     match: (p: string) => /^\/(portfolio|instruments|companies)/.test(p) },
   { to: '/flows', label: 'Flux', icon: ArrowLeftRight, match: (p: string) => p.startsWith('/flows') },
+  { to: '/data', label: 'Centre de données', icon: Database, match: (p: string) => p.startsWith('/data') },
 ];
 
 const TITLES: [RegExp, string][] = [
-  [/^\/flows/, 'Flux de trésorerie'], [/^\/instruments/, 'Détail d’une ligne'],
+  [/^\/flows/, 'Flux de trésorerie'], [/^\/data/, 'Centre de données'], [/^\/instruments/, 'Détail d’une ligne'],
   [/^\/companies/, 'Détail d’une société'], [/^\/portfolio/, 'Patrimoine'],
 ];
 

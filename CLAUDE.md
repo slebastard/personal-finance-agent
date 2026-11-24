@@ -93,6 +93,7 @@ python3 -m pfa flows [--month M] [--review]   # cash-flow analytics / recategori
 python3 -m pfa setup [--import ARCHIVE]    # first run on a fresh clone: folders, data import or templates, DB, web build
 python3 -m pfa export-data [--no-raw] [--password-stdin]  # ALL the user's data -> exports/pfa-export-<date>.zip.enc, ENCRYPTED (password prompted; no secrets inside)
 python3 -m pfa import-data ARCHIVE.zip.enc [--overwrite|--dry-run] [--password-stdin]  # untrusted-input safe; asks the password; rebuilds the DB afterwards
+python3 -m pfa snapshots [--json]        # the sync snapshots on hand (feeds the web Data Centre table)
 python3 -m pfa instrument ISIN [--json]  # per-line page data: fiche, position, composition, history
 python3 -m pfa auth-eulerpool [--from-env|--stdin|--status|--logout]   # API key -> macOS keychain (never a file)
 python3 -m pfa enrich [--dry-run|--status|--isin I|--top 25|--refresh]  # constituents + company health (Eulerpool)
@@ -131,6 +132,11 @@ Typical session: `pfa sync` → `/lookup` (if gaps) → `/review` or `/advise`.
   `data/price_history` (justETF, dividends excluded). Source `interpolated` = no price history for the line, so the
   unit price at the sync snapshots is linearly interpolated at the target date: an ESTIMATE, flagged ⚠ in the UI.
   Never extrapolated: a target date before the first sync point is `null`. Fetch failures never fail a sync.
+- **Encrypted export (Data Centre tab, `/data`)** — exports are AES-256-GCM with a scrypt-derived key (`pfa/crypto.py`; no
+  password recovery). The web app asks for the password at export time, opens the browser's save dialog where it exists
+  (File System Access API, Chromium; otherwise a normal download), and the server runs `pfa export-data --stdout
+  --password-stdin`: the password goes on the child's stdin only (never argv/env/logs) and the ciphertext is built in
+  memory. The endpoint refuses non-loopback origins and non-JSON requests. Never print or store a user's password.
 - **Time series** — `report.timeseries` (+ `history` for the total, + `instrument.price_series`). `market` = lines with a
   price history, indexed to 100 on 2026-01-01, one point per month since 2024-12 plus one per week over the last 3
   months; `synced` = every other line, its € value at each sync (one point per sync, purchases/withdrawals included).

@@ -267,6 +267,21 @@ export type FlowNature =
 export const FLOW_NATURES: FlowNature[] =
   ['income', 'spending', 'internal', 'refund', 'provisional', 'unclassified'];
 
+/** One synchronisation snapshot on hand (Data Centre table), newest first. */
+export interface SnapshotRowDto {
+  asOf: string; totalValue: number | null; source: string | null;
+  accounts: number; holdings: number;
+  runId: string | null; runStatus: string | null; transport: string | null;
+  /** When the run that produced it started (falls back to the load time). */
+  syncedAt: string | null;
+  reconGap: number | null; oldestSync: string | null;
+  /** The verbatim API responses of that day are still archived under data/raw/<asOf>/. */
+  rawArchived: boolean;
+}
+
+/** POST /data/export body. The password is required (min 10 characters) and is never stored or logged. */
+export interface ExportRequestDto { password: string; includeRaw?: boolean }
+
 /** Recurring subscriptions detected in the spending (heuristic: candidates to confirm, not a verdict). */
 export interface SubscriptionsDto {
   asOf: string;

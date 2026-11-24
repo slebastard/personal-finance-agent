@@ -7,6 +7,7 @@
   setup [--import ARCHIVE] [--yes]   first-run setup on a fresh clone (folders, data import, DB, web build)
   export-data [-o FILE] [--no-raw] [--password-stdin]   ALL the user's data -> one ENCRYPTED archive (no secrets)
   import-data ARCHIVE [--overwrite] [--dry-run] [--password-stdin]   restore an archive (asks the password if encrypted)
+  snapshots [--json]        the synchronisation snapshots available (date, total, accounts, lines, source, raw archived)
   auth-eulerpool [--from-env|--stdin|--status|--logout]   clé Eulerpool -> trousseau macOS
   enrich [--isin I] [--top 25] [--dry-run] [--refresh] [--status]   constituents + santé des sociétés (Eulerpool)
   fund-companies ISIN | lookthrough | company ISIN [--json]   company-level views (after enrich)
@@ -445,6 +446,18 @@ def cmd_import_data(args) -> int:
     return 0
 
 
+def cmd_snapshots(args) -> int:
+    con = db.connect()
+    rows = analytics.snapshots_overview(con, ROOT)
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return 0
+    for r in rows:
+        print(f"  {r['as_of']}  {_eur(r['total_value']):>10}  {r['accounts']:>2} comptes  {r['holdings']:>3} lignes  "
+              f"{r['source'] or '—':<12} {'brut ✓' if r['raw_archived'] else 'brut ✗'}")
+    return 0
+
+
 def cmd_setup(args) -> int:
     from . import portability as pt
     return pt.run_setup(ROOT, archive=Path(args.archive) if args.archive else None,
@@ -720,6 +733,7 @@ def main(argv=None) -> int:
                    help="lit le mot de passe de chiffrement sur l'entrée standard (une ligne)")
     s.add_argument("--stdout", action="store_true", help="écrit l'archive chiffrée sur la sortie standard (usage interne)")
     s.set_defaults(fn=cmd_export_data)
+    s = sub.add_parser("snapshots"); s.add_argument("--json", action="store_true"); s.set_defaults(fn=cmd_snapshots)
     s = sub.add_parser("import-data")
     s.add_argument("archive")
     s.add_argument("--overwrite", action="store_true", help="remplacer les fichiers existants (anciens sauvegardés)")

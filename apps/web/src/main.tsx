@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Portfolio from './routes/Portfolio';
 import Flows from './routes/Flows';
+import DataCenter from './routes/DataCenter';
 import Instrument from './routes/Instrument';
 import Company from './routes/Company';
 import '@fontsource-variable/outfit/wght.css';
@@ -27,6 +28,7 @@ createRoot(document.getElementById('root')!).render(
             <Route element={<Shell />}>
               <Route path="/portfolio/:section?" element={<Portfolio />} />
               <Route path="/flows" element={<Flows />} />
+              <Route path="/data" element={<DataCenter />} />
               <Route path="/instruments/:isin" element={<Instrument />} />
               <Route path="/companies/:isin" element={<Company />} />
               <Route path="*" element={<Navigate to="/portfolio" replace />} />
