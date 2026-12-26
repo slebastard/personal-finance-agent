@@ -5,7 +5,8 @@ import { DataService } from './data.service';
 import { ExportService } from './export.service';
 import { ImportService } from './import.service';
 import { SyncService } from './sync.service';
-import { DomainError, badRequest } from '../common/http-error.filter';
+import { badRequest } from '../common/http-error.filter';
+import { assertLocalCaller } from '../common/local-caller';
 
 const exportBody = z.object({
   // 10..256 chars (same bounds as pfa/crypto.py); a line break would truncate the stdin line
@@ -30,21 +31,6 @@ function parseImportFrame(buf: unknown): { password: string; archive: Buffer } {
   const parsed = passwordSchema.safeParse(buf.subarray(2, 2 + n).toString('utf-8'));
   if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'mot de passe invalide');
   return { password: parsed.data, archive: buf.subarray(2 + n) };
-}
-
-const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-
-/** A web page from elsewhere must not be able to start an export through the user's browser. */
-function assertLocalCaller(req: Request, contentType = 'application/json') {
-  const origin = req.headers.origin;
-  if (origin) {
-    let host = '';
-    try { host = new URL(origin).hostname; } catch { /* malformed: refused below */ }
-    if (!LOOPBACK.has(host)) throw new DomainError('FORBIDDEN', 'origine refusée', 403);
-  }
-  if (!req.is(contentType)) {
-    throw new DomainError('UNSUPPORTED', `Content-Type ${contentType} attendu`, 415);
-  }
 }
 
 const stamp = (d = new Date()) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');

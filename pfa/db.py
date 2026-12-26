@@ -68,13 +68,18 @@ CREATE TABLE IF NOT EXISTS transactions (
   amount      REAL NOT NULL,      -- negative = money out
   category    TEXT,               -- Bankin' category, kept verbatim
   subcategory TEXT,
-  flow        TEXT NOT NULL,      -- income | spending | internal | refund | provisional | unclassified
+  flow        TEXT NOT NULL,      -- income | spending | internal | refund | provisional | gift | unclassified
   rule_id     TEXT,               -- which rule decided: makes every classification auditable
   period_month TEXT,              -- YYYY-MM the flow BELONGS to when it differs from the cash date
                                   -- (salary paid 2026-03-03 is February's); NULL = date's month
   note        TEXT,
   source      TEXT NOT NULL,      -- importer id, e.g. 'bankin-csv'
-  run_id      TEXT REFERENCES runs(run_id)
+  run_id      TEXT REFERENCES runs(run_id),
+  src_category    TEXT,           -- Bankin's own category, never touched by the user's edits (pfa/txedits.py)
+  src_subcategory TEXT,
+  comment     TEXT,               -- the user's own comment (the Bankin' `note` stays in `note`)
+  reviewed    INTEGER NOT NULL DEFAULT 0,
+  edited      INTEGER NOT NULL DEFAULT 0   -- 1 = category / subcategory / nature overridden by the user
 );
 -- Eulerpool enrichment (vendor data). The JSON files under data/etf_holdings/ and data/companies/
 -- are the source of truth; these tables hold the same documents so the server can read them.
@@ -112,6 +117,15 @@ def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
     # additive migration: CREATE TABLE IF NOT EXISTS does not add columns to an existing table
     if "period_month" not in {r[1] for r in con.execute("PRAGMA table_info(transactions)")}:
         con.execute("ALTER TABLE transactions ADD COLUMN period_month TEXT")
+    have = {r[1] for r in con.execute("PRAGMA table_info(transactions)")}
+    for col, ddl in (("src_category", "TEXT"), ("src_subcategory", "TEXT"), ("comment", "TEXT"),
+                     ("reviewed", "INTEGER NOT NULL DEFAULT 0"), ("edited", "INTEGER NOT NULL DEFAULT 0")):
+        if col not in have:
+            con.execute(f"ALTER TABLE transactions ADD COLUMN {col} {ddl}")
+            if col == "src_category":
+                # rows imported before the user could edit anything carry Bankin's values as they are
+                con.execute("UPDATE transactions SET src_category=category, src_subcategory=subcategory")
+    con.commit()
     return con
 
 
@@ -188,7 +202,7 @@ def load_company(con: sqlite3.Connection, doc: dict, run_id: str | None = None) 
 
 
 TX_COLUMNS = ("id", "date", "label", "account", "account_id", "amount", "category", "subcategory",
-              "flow", "rule_id", "period_month", "note", "source", "run_id")
+              "flow", "rule_id", "period_month", "note", "source", "run_id", "src_category", "src_subcategory")
 
 
 def dump_transactions(con: sqlite3.Connection) -> list[dict]:
@@ -252,10 +266,11 @@ def load_transactions(con: sqlite3.Connection, rows: list[dict], run_id: str) ->
             con.execute(
                 "INSERT OR REPLACE INTO transactions"
                 "(id,date,label,account,account_id,amount,category,subcategory,flow,rule_id,period_month,"
-                " note,source,run_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " note,source,run_id,src_category,src_subcategory) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (r["id"], r["date"], r["label"], r["account"], r.get("account_id"), r["amount"],
                  r.get("category"), r.get("subcategory"), r["flow"], r.get("rule_id"),
-                 r.get("period_month"), r.get("note"), r["source"], run_id))
+                 r.get("period_month"), r.get("note"), r["source"], run_id,
+                 r.get("category"), r.get("subcategory")))
             upd += bool(exists)
             ins += not exists
     return ins, upd

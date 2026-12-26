@@ -63,6 +63,8 @@ data/companies/<ISIN>.json     normalised company health record (Eulerpool, vend
 profile/etf_proxies.json       held fund -> ETF whose lines stand in for it (+ stable colour slot). NOT committed
 data/finance.db                SQLite, rebuildable: `python3 -m pfa rebuild` (replays snapshots, instruments,
                                enrichment documents, the runs ledger and data/transactions.jsonl)
+data/transaction_edits.json      the user's own edits (comment, category, nature, "reviewed") per transaction id,
+                               replayed on top of every import / rebuild (pfa/txedits.py); written ONLY by `pfa tx-edit`
 data/transactions.jsonl        every transaction as classified — the replayable source, refreshed by each import
 exports/ , import/             data archives (git-ignored). profile/*.example.* are the only versioned profile files
 data/runs.jsonl                append-only run ledger — SOURCE OF TRUTH for provenance (rebuild replays it)
@@ -89,6 +91,7 @@ python3 -m pfa dashboard --open
 python3 -m pfa simulate plan.json        # what-if before/after for proposed moves
 python3 -m pfa rebuild                   # after editing manual_inputs.json or any JSON by hand
 python3 -m pfa import-transactions FILE  # Bankin' CSV -> flows (idempotent on re-export)
+python3 -m pfa tx-edit                   # one edit from the web page; JSON {"id","patch"} on stdin (free text never in argv)
 python3 -m pfa flows [--month M] [--review]   # cash-flow analytics / recategorisation list
 python3 -m pfa setup [--import ARCHIVE]    # first run on a fresh clone: folders, data import or templates, DB, web build
 python3 -m pfa export-data [--no-raw] [--password-stdin]  # ALL the user's data -> exports/pfa-export-<date>.zip.enc, ENCRYPTED (password prompted; no secrets inside)
@@ -147,6 +150,13 @@ Typical session: `pfa sync` → `/lookup` (if gaps) → `/review` or `/advise`.
   Failures come back as a message (a missing Finary login says to run `pfa auth` in a terminal, which needs a browser).
   Same loopback/JSON guards and one-job-at-a-time lock (`PfaRunner`) as export/import. Tests use a stand-in for Python:
   a real sync must never run in a test.
+- **Flux** (two pages: `/flows/analyse` = statistics, `/flows/transactions` = review) — the review page searches,
+  filters (text, dates, categories, account, nature, "à vérifier") and sorts server-side
+  (`GET /flows/transactions/search`; accent-insensitive; sums over ALL matches, in cents). Editing is the only
+  write the web app does on transactions: `PATCH /flows/transactions/:id` relays to `pfa tx-edit` (loopback +
+  JSON guards, `PfaRunner` lock), which stores the edit in `data/transaction_edits.json` and updates the row.
+  Bankin's own category stays in `src_category` (an override is computed from it, so it can be undone); a manual
+  nature gets `rule_id = "manual"`; the Bankin' `note` and the user's `comment` are separate columns.
 - **Time series** — `report.timeseries` (+ `history` for the total, + `instrument.price_series`). `market` = lines with a
   price history, indexed to 100 on 2026-01-01, one point per month since 2024-12 plus one per week over the last 3
   months; `synced` = every other line, its € value at each sync (one point per sync, purchases/withdrawals included).

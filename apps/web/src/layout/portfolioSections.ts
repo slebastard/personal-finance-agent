@@ -1,7 +1,7 @@
 /** The sections of the Patrimoine page: one definition for the page, the side rail and the routes. */
 export const PORTFOLIO_SECTIONS = [
   { id: 'resume', label: 'Résumé du patrimoine' },
-  { id: 'societes', label: 'Sociétés derrière mes fonds' },
+  { id: 'societes', label: 'Analyse des sous-jacents' },
 ] as const;
 
 export type PortfolioSectionId = (typeof PORTFOLIO_SECTIONS)[number]['id'];

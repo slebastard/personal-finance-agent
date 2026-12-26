@@ -5,6 +5,8 @@ export interface TxRow {
   id: string; date: string; label: string; account: string; account_id: string | null;
   amount: number; category: string | null; subcategory: string | null;
   flow: string; rule_id: string | null; period_month: string | null; note: string | null;
+  src_category: string | null; src_subcategory: string | null; comment: string | null;
+  reviewed: number; edited: number;
 }
 
 /** The only place SQL about transactions lives. */
@@ -43,6 +45,23 @@ export class FlowsRepository {
       `SELECT * FROM transactions WHERE ${w} ORDER BY date DESC, ABS(amount) DESC LIMIT ? OFFSET ?`,
       ...args, limit, offset);
     return { rows, total };
+  }
+
+  byId(id: string): TxRow | undefined {
+    return this.sqlite.get<TxRow>('SELECT * FROM transactions WHERE id=?', id) ?? undefined;
+  }
+
+  facets() {
+    return {
+      cats: this.sqlite.all<{ category: string | null; subcategory: string | null; n: number }>(
+        'SELECT category, subcategory, COUNT(*) AS n FROM transactions GROUP BY 1, 2'),
+      accounts: this.sqlite.all<{ account: string; n: number }>(
+        'SELECT account, COUNT(*) AS n FROM transactions GROUP BY 1 ORDER BY n DESC'),
+      natures: this.sqlite.all<{ flow: string; n: number }>(
+        'SELECT flow, COUNT(*) AS n FROM transactions GROUP BY 1 ORDER BY n DESC'),
+      unreviewed: this.sqlite.get<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM transactions WHERE reviewed=0')!.n,
+    };
   }
 
   /** Snapshot balances bounding the window, per account — the reconciliation input. */

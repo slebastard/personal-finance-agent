@@ -10,5 +10,6 @@ import { SyncService } from './sync.service';
 @Module({
   controllers: [DataController],
   providers: [DataService, DataRepository, PfaRunner, ExportService, ImportService, SyncService],
+  exports: [PfaRunner],
 })
 export class DataModule {}

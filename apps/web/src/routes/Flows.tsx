@@ -207,7 +207,7 @@ export default function Flows() {
         {/* collapsed by default: reference detail, not the daily read */}
         <details className="card more">
           <summary><h2>Détails complémentaires</h2>
-            <span className="cap">Flux internes · retenues provisoires · répartition par nature</span></summary>
+            <span className="cap">Flux internes · retenues provisoires · dons · répartition par nature</span></summary>
           <div className="stack" style={{ marginTop: 14 }}>
           <section className="grid2">
             <Card title="Flux internes"
@@ -230,6 +230,15 @@ export default function Flows() {
                   est suivie dans l'onglet Portefeuille, hors du total Finary.
                 </p>
                 <FlowTable period={p} flow="provisional" />
+              </Card>)}
+            {d && d.byNature.gift.count > 0 && (
+              <Card title="Dons reçus"
+                    caption="Dons familiaux ponctuels — ni revenus, ni épargne du mois">
+                <p className="note">
+                  {eur(d.byNature.gift.amount)} sur {d.byNature.gift.count} mouvement(s).
+                  Exclus des revenus et du taux d'épargne : un don ponctuel ne se répète pas.
+                </p>
+                <FlowTable period={p} flow="gift" />
               </Card>)}
             <Card title="Répartition par nature" caption="Contrôle de cohérence · moyennes mensuelles">
               {d && <TableTwin summary="Détail" head={['Nature', 'Montant moyen / mois', 'Mouvements / mois']}
@@ -281,9 +290,12 @@ function Subscriptions({ data }: { data: SubscriptionsDto }) {
       </table>
     </div>);
   return (
-    <Card title="Abonnements récurrents"
-          caption="Détectés sur tout l'historique : même libellé bancaire, montant stable, rythme mensuel ou annuel. Heuristique — des candidats à confirmer un par un, pas un verdict."
-          wide>
+    <details className="card more" style={{ gridColumn: '1 / -1' }}>
+      <summary>
+        <h2>Abonnements récurrents</h2>
+        <span className="cap"> · {data.activeCount} actif{data.activeCount > 1 ? 's' : ''} · {eur(data.activeMonthlyCost, 2)} / mois</span>
+      </summary>
+      <p className="cap" style={{ marginTop: 8 }}>Détectés sur tout l'historique : même libellé bancaire, montant stable, rythme mensuel ou annuel. Heuristique — des candidats à confirmer un par un, pas un verdict.</p>
       {data.subscriptions.length === 0
         ? <p className="note">Aucun abonnement détecté.</p>
         : <>
@@ -302,7 +314,7 @@ function Subscriptions({ data }: { data: SubscriptionsDto }) {
               {table(stopped, true)}
             </>)}
         </>}
-    </Card>);
+    </details>);
 }
 
 function FlowTable({ period, flow }: { period: ReturnType<typeof resolve>; flow: string }) {

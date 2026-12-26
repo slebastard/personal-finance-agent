@@ -187,6 +187,17 @@ class Provisional(unittest.TestCase):
 
 
 
+class Gift(unittest.TestCase):
+    def test_gift_is_neither_income_nor_unclassified(self):
+        rules = {"amount_review_threshold": 2000.0, "rules": [
+            {"id": "family-gift", "match_label": "don familial", "flow": "gift"}]}
+        tx = {"date": "2026-12-01", "label": "Vir Don Familial Exemple", "amount": 10000.0,
+              "category": "Incomes", "subcategory": "Pension"}
+        flows.classify_all([tx], rules)
+        self.assertEqual(tx["flow"], "gift")
+        self.assertIn("gift", flows.NATURES)
+
+
 class StackedSpending(unittest.TestCase):
     def test_biggest_categories_kept_and_the_rest_folded(self):
         from pfa import flows

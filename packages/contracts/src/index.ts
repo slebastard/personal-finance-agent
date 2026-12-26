@@ -278,10 +278,10 @@ export interface LearnPromptDto {
 // --------------------------------------------------------------------------- flows
 
 export type FlowNature =
-  'income' | 'spending' | 'internal' | 'refund' | 'provisional' | 'unclassified';
+  'income' | 'spending' | 'internal' | 'refund' | 'provisional' | 'gift' | 'unclassified';
 
 export const FLOW_NATURES: FlowNature[] =
-  ['income', 'spending', 'internal', 'refund', 'provisional', 'unclassified'];
+  ['income', 'spending', 'internal', 'refund', 'provisional', 'gift', 'unclassified'];
 
 /** One synchronisation snapshot on hand (Data Centre table), newest first. */
 export interface SnapshotRowDto {
@@ -347,7 +347,7 @@ export interface FlowsDto {
     subcategories: { subcategory: string; amount: number; count: number }[];
   }[];
   monthly: { month: string; income: number; spending: number; refund: number;
-             internal: number; provisional: number; unclassified: number; net: number }[];
+             internal: number; provisional: number; gift: number; unclassified: number; net: number }[];
   /** Spending per month and category (negative amounts). Categories: the 7 biggest of the window,
    *  then `(autres)` folding the rest, so a stacked chart never needs a 9th colour. */
   monthlyByCategory: { categories: string[]; rows: { month: string; amounts: Record<string, number> }[] };
@@ -370,6 +370,36 @@ export interface TransactionDto {
   id: string; date: string; label: string; account: string; accountId: string | null;
   amount: number; category: string | null; subcategory: string | null;
   flow: FlowNature; ruleId: string | null; note: string | null;
+  /** Bankin's own category, before any edit of the user's. */
+  srcCategory: string | null; srcSubcategory: string | null;
+  /** The user's comment (distinct from Bankin's `note`). */
+  comment: string | null;
+  reviewed: boolean;
+  /** Category / subcategory / nature overridden by the user. */
+  edited: boolean;
+}
+
+export interface TransactionSearchDto {
+  from: string; to: string;
+  /** Rows matching every filter, before paging. */
+  total: number;
+  /** Sums over ALL matching rows (not just the page). */
+  sums: { inflow: number; outflow: number; net: number; unreviewed: number };
+  rows: TransactionDto[];
+}
+
+export interface TransactionFacetsDto {
+  categories: { category: string; count: number;
+                subcategories: { subcategory: string; count: number }[] }[];
+  accounts: { account: string; count: number }[];
+  natures: { flow: FlowNature; count: number }[];
+  unreviewed: number;
+}
+
+/** A partial edit: `null` removes the override / comment. */
+export interface TransactionPatch {
+  comment?: string | null; category?: string | null; subcategory?: string | null;
+  flow?: FlowNature | null; reviewed?: boolean;
 }
 
 export interface ReviewCandidateDto extends Omit<TransactionDto, 'accountId' | 'account' | 'note'> {

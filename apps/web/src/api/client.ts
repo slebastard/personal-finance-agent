@@ -1,6 +1,6 @@
 import type {
   CompanyDto, FlowsDto, FundCompaniesDto, GlossaryEntry, InstrumentDto, LearnPromptDto,
-  ImportResultDto, LookthroughDto, MetaDto, ReportDto, SavingsCapacityDto, SnapshotRowDto, SubscriptionsDto, SyncResultDto, TransactionDto, ApiError,
+  ImportResultDto, LookthroughDto, MetaDto, ReportDto, SavingsCapacityDto, SnapshotRowDto, SubscriptionsDto, SyncResultDto, TransactionDto, TransactionFacetsDto, TransactionPatch, TransactionSearchDto, ApiError,
 } from '@pfa/contracts';
 
 /**
@@ -55,6 +55,18 @@ export const api = {
   transactions: (p: Period & Query) =>
     get<{ from: string; to: string; total: number; rows: TransactionDto[] }>(
       '/flows/transactions', p),
+  searchTransactions: (p: Query) => get<TransactionSearchDto>('/flows/transactions/search', p),
+  transactionFacets: () => get<TransactionFacetsDto>('/flows/transactions/facets'),
+  /** Comment / reclassify / tick one transaction. Python writes it; the server only relays. */
+  editTransaction: async (id: string, patch: TransactionPatch): Promise<TransactionDto> => {
+    const res = await fetch(`${BASE}/flows/transactions/${id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as ApiError | null;
+      throw new Error(body?.error?.message ?? `HTTP ${res.status} sur la modification`);
+    }
+    return res.json() as Promise<TransactionDto>;
+  },
   snapshots: () => get<SnapshotRowDto[]>('/data/snapshots'),
   /** Encrypted archive of all the data, built by the server (Python oracle). The password is sent once,
    *  in the body of a loopback request, and is never kept. */

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeftRight, CalendarClock, Database, LayoutDashboard, Monitor, Moon, Rows3, Sprout, Sun } from 'lucide-react';
+import { ArrowLeftRight, CalendarClock, Database, LayoutDashboard, Monitor, Moon, Sprout, Sun } from 'lucide-react';
 import { api } from '../api/client';
 import { PORTFOLIO_SECTIONS } from './portfolioSections';
 import { SyncButton } from '../components/SyncButton';
@@ -10,14 +10,18 @@ import { useTheme, type ThemePref } from '../theme/ThemeProvider';
 const SECTIONS = [
   { to: '/portfolio', label: 'Patrimoine', icon: LayoutDashboard,
     // the dashboard owns the asset pages too: a line or a company is "inside" Patrimoine
-    match: (p: string) => /^\/(portfolio|instruments|companies)/.test(p) },
-  { to: '/lines', label: 'Détail des lignes', icon: Rows3, match: (p: string) => p.startsWith('/lines') },
+    match: (p: string) => /^\/(portfolio|instruments|companies|lines)/.test(p) },
   { to: '/flows', label: 'Flux', icon: ArrowLeftRight, match: (p: string) => p.startsWith('/flows') },
   { to: '/data', label: 'Centre de données', icon: Database, match: (p: string) => p.startsWith('/data') },
 ];
 
+const FLOW_PAGES = [
+  { to: '/flows/analyse', label: 'Analyse statistique' },
+  { to: '/flows/transactions', label: 'Transactions' },
+] as const;
+
 const TITLES: [RegExp, string][] = [
-  [/^\/flows/, 'Flux de trésorerie'], [/^\/lines/, 'Détail des lignes'], [/^\/data/, 'Centre de données'], [/^\/instruments/, 'Détail d’une ligne'],
+  [/^\/flows\/transactions/, 'Flux · Transactions'], [/^\/flows/, 'Flux · Analyse statistique'], [/^\/lines/, 'Détail des lignes'], [/^\/data/, 'Centre de données'], [/^\/instruments/, 'Détail d’une ligne'],
   [/^\/companies/, 'Détail d’une société'], [/^\/portfolio/, 'Patrimoine'],
 ];
 
@@ -44,6 +48,20 @@ function Rail() {
                   aria-current={match(pathname) ? 'page' : undefined}>
               <Icon /><span className="rail-label">{label}</span>
             </Link>);
+          if (to === '/flows') {
+            return (
+              <div key={to} className="rail-group">
+                {link}
+                <ul className="rail-sub" aria-label="Pages de Flux">
+                  {FLOW_PAGES.map((s) => (
+                    <li key={s.to}>
+                      <Link to={s.to} aria-current={pathname.startsWith(s.to) ? 'location' : undefined}>
+                        {s.label}
+                      </Link>
+                    </li>))}
+                </ul>
+              </div>);
+          }
           if (to !== '/portfolio') return <div key={to}>{link}</div>;
           // Patrimoine: its page sections open underneath on hover / focus, each a direct link
           const current = /^\/portfolio\/([^/]+)/.exec(pathname)?.[1];
@@ -57,6 +75,11 @@ function Rail() {
                       {s.label}
                     </Link>
                   </li>))}
+                <li>
+                  <Link to="/lines" aria-current={pathname.startsWith('/lines') ? 'location' : undefined}>
+                    Détail des lignes
+                  </Link>
+                </li>
               </ul>
             </div>);
         })}

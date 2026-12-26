@@ -23,7 +23,10 @@ from . import PROFILE
 # "provisional": money handed over that comes back (a rental deposit). Neither consumption nor
 # savings -- counting it as spending understated the savings capacity by ~200 EUR/month -- and it
 # is mirrored by a receivable in manual_inputs.json so the Portfolio tab can show it.
-NATURES = ("income", "spending", "internal", "refund", "provisional", "unclassified")
+# "gift": a one-off family gift received. Real money in, but neither income (it would inflate the
+# savings rate and the "median month" check) nor a flow between the user's own accounts. Excluded
+# from `net`, like "internal"; shown on its own line.
+NATURES = ("income", "spending", "internal", "refund", "provisional", "gift", "unclassified")
 RULES_FILE = "flow_rules.json"
 DEFAULT_REVIEW_THRESHOLD = 2000.0
 INCONSISTENCY_FLOOR = 150.0      # below this, a mis-filed category costs nothing
@@ -179,7 +182,7 @@ def aggregate(con, start: str, end: str) -> dict:
         mk = _month_of(r)
         m = monthly.setdefault(mk, {"month": mk, "income": 0.0,
                                     "spending": 0.0, "refund": 0.0, "internal": 0.0,
-                                    "provisional": 0.0, "unclassified": 0.0, "net": 0.0})
+                                    "provisional": 0.0, "gift": 0.0, "unclassified": 0.0, "net": 0.0})
         m[n] = round(m[n] + r["amount"], 2)
 
     for m in monthly.values():

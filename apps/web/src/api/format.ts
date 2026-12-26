@@ -76,7 +76,7 @@ export const categoryLabel = (c: string) => {
 
 export const FLOW_LABELS: Record<string, string> = {
   income: 'Revenus externes', spending: 'Consommation', internal: 'Virements internes',
-  refund: 'Remboursements', provisional: 'Retenue provisoire', unclassified: 'Non classé',
+  refund: 'Remboursements', provisional: 'Retenue provisoire', gift: 'Dons reçus', unclassified: 'Non classé',
 };
 
 /** A ratio shown as "2,3 ×". Near zero it keeps two decimals: "-0,0 ×" would hide a net-cash position. */

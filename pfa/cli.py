@@ -41,7 +41,7 @@ from pathlib import Path
 CODE_ROOT = Path(__file__).resolve().parent.parent
 
 from . import (DASHBOARDS, DATA, DB_PATH, INSTRUMENTS, PROFILE, ROOT, SNAPSHOTS, analytics,
-               db, flows, runs, schema)
+               db, flows, runs, schema, txedits)
 
 STALE_DAYS = 120
 
@@ -114,6 +114,21 @@ def cmd_load_instrument(args) -> int:
     return 0
 
 
+def cmd_tx_edit(args) -> int:
+    """One edit from the web review page. Request on stdin: {"id": …, "patch": {…}} — never argv, a
+    comment is free text. Prints the stored row as JSON."""
+    try:
+        req = json.loads(sys.stdin.read())
+        con = db.connect()
+        row = txedits.edit(con, str(req["id"]), req["patch"])
+    except (KeyError, TypeError, json.JSONDecodeError, txedits.EditError) as e:
+        print(f"tx-edit: {e}", file=sys.stderr)
+        return 2
+    db.write_transactions_jsonl(con, DATA / "transactions.jsonl")
+    print(json.dumps(row, ensure_ascii=False))
+    return 0
+
+
 def cmd_import_transactions(args) -> int:
     from . import importers
     src = Path(args.file)
@@ -151,6 +166,7 @@ def cmd_import_transactions(args) -> int:
     db.upsert_run(con, run)
     ins, upd = db.load_transactions(con, rows, run["run_id"])
     runs.append(run)
+    txedits.apply_all(con)          # the import reset every row: put the user's edits back on top
     db.write_transactions_jsonl(con, DATA / "transactions.jsonl")   # the portable, replayable source
     print(f"  chargé : {ins} nouvelles, {upd} mises à jour")
 
@@ -218,7 +234,7 @@ def _eur(v) -> str:
 
 def _fmt_flows(a: dict) -> str:
     o = [f"# Flux — {a['from']} → {a['to']}  ({a['months']:.1f} mois)", ""]
-    for n in ("income", "spending", "refund", "internal", "provisional", "unclassified"):
+    for n in ("income", "spending", "refund", "internal", "provisional", "gift", "unclassified"):
         d = a["by_nature"][n]
         o.append(f"  {n:14s} {_eur(d['amount']):>12s}  {d['count']:>4d} tx")
     o += ["", f"  épargne nette  {_eur(a['net']):>12s}"
@@ -587,6 +603,7 @@ def cmd_rebuild(args) -> int:
     n_r = runs.replay(con)
     db.load_transactions_jsonl(con, DATA / "transactions.jsonl")      # portable source first…
     _carry_transactions(con, backup)                                 # …then whatever the old file held
+    txedits.apply_all(con)                                           # …and the user's own edits last
     n_tx = con.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
     print(f"rebuilt {DB_PATH.name}: {n_s} snapshots, {n_i} instruments, {n_eh} fund lists, "
           f"{n_ec} companies, {n_ph} price histories, {n_r} runs, {n_tx} transactions")
@@ -806,6 +823,8 @@ def main(argv=None) -> int:
     s.add_argument("--month"); s.add_argument("--start"); s.add_argument("--end")
     s.add_argument("--review", action="store_true"); s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_flows)
+    s = sub.add_parser("tx-edit", help="comment / reclassify one transaction (JSON request on stdin)")
+    s.set_defaults(fn=cmd_tx_edit)
     s = sub.add_parser("subscriptions"); s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_subscriptions)
     s = sub.add_parser("export-reference"); s.set_defaults(fn=cmd_export_reference)

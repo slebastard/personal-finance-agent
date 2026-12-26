@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import type { FlowNature, FlowsDto, SavingsCapacityDto, TransactionDto } from '@pfa/contracts';
+import type { FlowNature, FlowsDto, SavingsCapacityDto, TransactionDto, TransactionFacetsDto,
+  TransactionSearchDto } from '@pfa/contracts';
 import { FLOW_NATURES } from '@pfa/contracts';
 import { FlowsRepository, TxRow } from './flows.repository';
 import { round2, roundHalfEven } from '../common/money';
@@ -14,6 +15,15 @@ const OTHER_CATEGORY = '(autres)';
  *  Window totals and reconciliation always use the cash date. Mirrors `flows._month_of`. */
 const monthOf = (r: { flow: string; date: string; period_month: string | null }): string =>
   r.flow === 'income' ? (r.period_month ?? r.date.slice(0, 7)) : r.date.slice(0, 7);
+
+/** Case- and accent-insensitive, like `flows.fold` in Python. */
+const fold = (s: string) =>
+  s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+
+export interface TransactionFilter {
+  q?: string; categories?: string[]; flows?: string[]; account?: string;
+  reviewed?: boolean; sign?: 'in' | 'out'; sort?: 'date' | 'amount' | 'label'; dir?: 'asc' | 'desc';
+}
 
 @Injectable()
 export class FlowsService {
@@ -32,6 +42,75 @@ export class FlowsService {
       id: r.id, date: r.date, label: r.label, account: r.account, accountId: r.account_id,
       amount: r.amount, category: r.category, subcategory: r.subcategory,
       flow: r.flow as FlowNature, ruleId: r.rule_id, note: r.note,
+      srcCategory: r.src_category, srcSubcategory: r.src_subcategory,
+      comment: r.comment, reviewed: !!r.reviewed, edited: !!r.edited,
+    };
+  }
+
+  byId(id: string) {
+    const r = this.repo.byId(id);
+    return r ? this.toDto(r) : null;
+  }
+
+  facets(): TransactionFacetsDto {
+    const f = this.repo.facets();
+    const cats = new Map<string, { category: string; count: number;
+                                   subcategories: { subcategory: string; count: number }[] }>();
+    for (const r of f.cats) {
+      const key = r.category ?? '';
+      const c = cats.get(key) ?? { category: key, count: 0, subcategories: [] };
+      c.count += r.n;
+      if (r.subcategory) c.subcategories.push({ subcategory: r.subcategory, count: r.n });
+      cats.set(key, c);
+    }
+    const categories = [...cats.values()].sort((a, b) => b.count - a.count);
+    categories.forEach((c) => c.subcategories.sort((a, b) => b.count - a.count));
+    return {
+      categories, unreviewed: f.unreviewed,
+      accounts: f.accounts.map((a) => ({ account: a.account, count: a.n })),
+      natures: f.natures.map((n) => ({ flow: n.flow as FlowNature, count: n.n })),
+    };
+  }
+
+  /** The review page's query: every filter is applied here (accent- and case-insensitive text search),
+   *  so the client never filters or sums. Amounts are summed in cents to avoid float drift. */
+  search(from: string, to: string, f: TransactionFilter, limit: number, offset: number): TransactionSearchDto {
+    const q = fold(f.q ?? '');
+    const terms = q.split(' ').filter(Boolean);
+    const cats = f.categories ? new Set(f.categories) : null;
+    const flows = f.flows ? new Set(f.flows) : null;
+    let rows = this.repo.between(from, to).filter((r) => {
+      if (cats && !cats.has(r.category ?? '')) return false;
+      if (flows && !flows.has(r.flow)) return false;
+      if (f.account && r.account !== f.account) return false;
+      if (f.reviewed !== undefined && !!r.reviewed !== f.reviewed) return false;
+      if (f.sign === 'in' && r.amount <= 0) return false;
+      if (f.sign === 'out' && r.amount >= 0) return false;
+      if (!terms.length) return true;
+      const hay = fold([r.label, r.comment, r.note, r.category, r.subcategory,
+                        r.amount.toFixed(2), r.amount.toFixed(2).replace('.', ',')].join(' '));
+      return terms.every((t) => hay.includes(t));
+    });
+    const dir = f.dir === 'asc' ? 1 : -1;
+    const key: Record<string, (r: TxRow) => number | string> = {
+      date: (r) => r.date, amount: (r) => r.amount, label: (r) => fold(r.label),
+    };
+    const by = key[f.sort ?? 'date'] ?? key['date']!;
+    rows = rows.sort((a, b) => {
+      const x = by(a); const y = by(b);
+      const c = x < y ? -1 : x > y ? 1 : 0;
+      return (c * dir) || (b.date < a.date ? -1 : b.date > a.date ? 1 : 0) || (a.id < b.id ? -1 : 1);
+    });
+    let inflow = 0; let outflow = 0; let unreviewed = 0;
+    for (const r of rows) {
+      const cents = Math.round(r.amount * 100);
+      if (cents > 0) inflow += cents; else outflow += cents;
+      if (!r.reviewed) unreviewed += 1;
+    }
+    return {
+      from, to, total: rows.length,
+      sums: { inflow: inflow / 100, outflow: outflow / 100, net: (inflow + outflow) / 100, unreviewed },
+      rows: rows.slice(offset, offset + limit).map((r) => this.toDto(r)),
     };
   }
 
@@ -79,7 +158,7 @@ export class FlowsService {
 
       const mk = monthOf(r);
       const m = monthly.get(mk) ?? { month: mk, income: 0, spending: 0, refund: 0,
-                                     internal: 0, provisional: 0, unclassified: 0, net: 0 };
+                                     internal: 0, provisional: 0, gift: 0, unclassified: 0, net: 0 };
       m[n] = round2(m[n] + r.amount);
       monthly.set(mk, m);
     }

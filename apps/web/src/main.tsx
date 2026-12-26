@@ -5,6 +5,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Portfolio from './routes/Portfolio';
 import Lines from './routes/Lines';
 import Flows from './routes/Flows';
+import Transactions from './routes/Transactions';
 import DataCenter from './routes/DataCenter';
 import Instrument from './routes/Instrument';
 import Company from './routes/Company';
@@ -31,7 +32,9 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/portfolio/lignes" element={<Navigate to="/lines" replace />} />
               <Route path="/portfolio/:section?" element={<Portfolio />} />
               <Route path="/lines" element={<Lines />} />
-              <Route path="/flows" element={<Flows />} />
+              <Route path="/flows" element={<Navigate to="/flows/analyse" replace />} />
+              <Route path="/flows/analyse" element={<Flows />} />
+              <Route path="/flows/transactions" element={<Transactions />} />
               <Route path="/data" element={<DataCenter />} />
               <Route path="/instruments/:isin" element={<Instrument />} />
               <Route path="/companies/:isin" element={<Company />} />

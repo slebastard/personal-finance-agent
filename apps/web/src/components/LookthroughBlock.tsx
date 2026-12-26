@@ -59,7 +59,7 @@ export function LookthroughBlock() {
 
   if (noData) {
     return (
-      <Card title="Sociétés derrière mes fonds" caption="look-through au niveau des sociétés" wide>
+      <Card title="Analyse des sous-jacents" caption="look-through au niveau des sociétés" wide>
         <p className="note">Aucun fonds n'est encore décomposé en sociétés. Lance <code>python3 -m pfa enrich</code>
           {' '}(voir <code>PLAN-enrichment.md</code>).</p>
         {lt.fundsNotCovered.length > 0 && (
@@ -68,7 +68,7 @@ export function LookthroughBlock() {
   }
   return (
     <>
-      <h2 className="section">Sociétés derrière mes fonds</h2>
+      <h2 className="section">Analyse des sous-jacents</h2>
       <div className={`banner ${lt.identifiedPct < 0.5 ? 'warn' : ''}`} role="note">
         <span><b>{pct(lt.identifiedPct, 0)} de ma poche actions</b> est identifiée au niveau des sociétés
           {' '}({eur(lt.identifiedEur)} sur {eur(lt.equityValue)}).</span>

@@ -60,7 +60,7 @@ JSON_DIRS = ("data/snapshots", "data/instruments", "data/etf_holdings", "data/co
              "data/price_history")
 TREE_DIRS = ("data/transactions", "journal")          # copied recursively
 RAW_DIR = "data/raw"
-SINGLE_FILES = ("data/runs.jsonl", "data/transactions.jsonl")
+SINGLE_FILES = ("data/runs.jsonl", "data/transactions.jsonl", "data/transaction_edits.json")
 
 MAX_ENTRIES = 100_000
 MAX_TOTAL_BYTES = 4 * 1024 ** 3
