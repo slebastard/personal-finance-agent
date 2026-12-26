@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Portfolio from './routes/Portfolio';
+import Lines from './routes/Lines';
 import Flows from './routes/Flows';
 import DataCenter from './routes/DataCenter';
 import Instrument from './routes/Instrument';
@@ -26,7 +27,10 @@ createRoot(document.getElementById('root')!).render(
         <HashRouter>
           <Routes>
             <Route element={<Shell />}>
+              {/* the lines used to be a section of Patrimoine: keep the old address working */}
+              <Route path="/portfolio/lignes" element={<Navigate to="/lines" replace />} />
               <Route path="/portfolio/:section?" element={<Portfolio />} />
+              <Route path="/lines" element={<Lines />} />
               <Route path="/flows" element={<Flows />} />
               <Route path="/data" element={<DataCenter />} />
               <Route path="/instruments/:isin" element={<Instrument />} />

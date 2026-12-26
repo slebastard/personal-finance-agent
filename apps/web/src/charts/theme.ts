@@ -1,13 +1,13 @@
 import * as echarts from 'echarts/core';
-import { BarChart, LineChart, PieChart, ScatterChart, TreemapChart } from 'echarts/charts';
+import { BarChart, HeatmapChart, LineChart, MapChart, PieChart, ScatterChart, TreemapChart } from 'echarts/charts';
 import {
-  GridComponent, TooltipComponent, LegendComponent, DatasetComponent, MarkLineComponent,
+  GridComponent, TooltipComponent, LegendComponent, DatasetComponent, MarkLineComponent, VisualMapComponent, TitleComponent,
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 
 // Tree-shaken on purpose: importing all of echarts costs ~1 MB; this set is ~300-400 kB.
-echarts.use([BarChart, LineChart, PieChart, ScatterChart, TreemapChart, GridComponent, TooltipComponent, LegendComponent,
-             DatasetComponent, MarkLineComponent, CanvasRenderer]);
+echarts.use([BarChart, HeatmapChart, LineChart, MapChart, PieChart, ScatterChart, TreemapChart, GridComponent, TooltipComponent, LegendComponent,
+             DatasetComponent, MarkLineComponent, VisualMapComponent, TitleComponent, CanvasRenderer]);
 
 const css = (name: string, fallback: string) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;

@@ -45,3 +45,9 @@ __pycache__/
 
 # third-party design references (screenshots of other designers' work): never publish
 /design-inspiration-*
+
+# screenshots of the user's own portfolio (amounts, names): never publish
+/demos/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/

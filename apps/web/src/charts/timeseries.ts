@@ -19,7 +19,10 @@ export function totalOption(history: { asOf: string; total: number }[]): ECharts
   return {
     grid: { left: 8, right: 64, top: 24, bottom: 8, containLabel: true },
     xAxis: timeAxis(),
-    yAxis: { type: 'value', scale: true, axisLabel: { color: palette.muted(), formatter: (v: number) => eur(v) },
+    // fixed 0 – 200 000 €; the top only moves if the wealth ever goes past it, so the curve is never clipped
+    yAxis: { type: 'value', min: 0, interval: 50_000,
+             max: (v: { max: number }) => Math.max(200_000, Math.ceil(v.max / 50_000) * 50_000),
+             axisLabel: { color: palette.muted(), formatter: (v: number) => eur(v) },
              splitLine: { lineStyle: { color: palette.grid() } } },
     tooltip: { trigger: 'axis', formatter: (p: any) => `${frDate(p[0].value[0])}<br/><b>${eur(p[0].value[1])}</b>` },
     series: [{
@@ -33,8 +36,15 @@ export function totalOption(history: { asOf: string; total: number }[]): ECharts
   };
 }
 
-/** Lines with a price API, indexed to 100 on the base date: they are comparable on one axis. */
-export function indexOption(market: TimeseriesDto['market']): EChartsOption {
+/**
+ * Lines with a price API, indexed to 100 on the base date: they are comparable on one axis.
+ * `order` is the full list the colours are assigned from: when only some lines are drawn (a filter),
+ * each keeps its own colour instead of the palette being re-dealt. Series ids are the ISINs, which
+ * is what lets a hovered table row highlight its curve.
+ */
+export function indexOption(market: TimeseriesDto['market'],
+                            order: TimeseriesDto['market'] = market): EChartsOption {
+  const colourOf = (isin: string) => catColor(Math.max(order.findIndex((m) => m.isin === isin), 0));
   return {
     grid: { left: 8, right: 16, top: 56, bottom: 8, containLabel: true },
     legend: { type: 'scroll', top: 0, data: market.map((m) => m.name) },
@@ -46,9 +56,10 @@ export function indexOption(market: TimeseriesDto['market']): EChartsOption {
                  .sort((a: any, b: any) => b.value[1] - a.value[1])
                  .map((p: any) => `${p.marker} ${p.seriesName} <b>${p.value[1].toFixed(1)}</b>`).join('<br/>') },
     series: market.map((m, i) => ({
-      name: m.name, type: 'line' as const, data: m.points, showSymbol: false, symbolSize: 7,
-      lineStyle: { width: 2, color: catColor(i) }, itemStyle: { color: catColor(i) },
-      emphasis: { focus: 'series' as const },
+      id: m.isin, name: m.name, type: 'line' as const, data: m.points, showSymbol: false, symbolSize: 7,
+      lineStyle: { width: 2, color: colourOf(m.isin) }, itemStyle: { color: colourOf(m.isin) },
+      emphasis: { focus: 'series' as const, lineStyle: { width: 3.5 } },
+      blur: { lineStyle: { opacity: 0.2 } },
       ...(i === 0 ? { markLine: { silent: true, symbol: 'none', label: { show: false },
         lineStyle: { color: palette.axis(), type: 'solid' as const, width: 1 }, data: [{ yAxis: 100 }] } } : {}),
     })),

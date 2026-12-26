@@ -45,6 +45,12 @@ class Pipeline(unittest.TestCase):
             self.assertAlmostEqual(sum(x["exposure_eur"] for x in us), head["value"] if head else 0.0, delta=0.05)
             self.assertAlmostEqual(sum(v["equity_value"] for v in det["by_envelope"].values()),
                                    r["exposure"]["equity_value"], delta=0.05)
+            # the full country list (world map) adds up to the equity sleeve, like the folded head does
+            self.assertAlmostEqual(sum(c["value"] for c in r["exposure"]["country_all"]),
+                                   r["exposure"]["equity_value"], delta=0.05)
+            self.assertAlmostEqual(sum(c["value"] for c in r["exposure"]["country"]),
+                                   r["exposure"]["equity_value"], delta=0.05)
+            self.assertEqual(r["exposure"]["region_of_country"]["United States"], "North America")
             ac = {x["bucket"]: x["value"] for x in r["exposure"]["asset_class"]}
             self.assertAlmostEqual(ac["fonds_euros"], 18300, places=2)
             # LVMH -> France via ISIN proxy, ETF -> mostly North America

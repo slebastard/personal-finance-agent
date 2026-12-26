@@ -151,6 +151,7 @@ describe.skipIf(!hasDb)('report parity', () => {
       [got.exposure.region, expected.exposure.region],
       [got.exposure.sector, expected.exposure.sector],
       [got.exposure.country, expected.exposure.country],
+      [got.exposure.countryAll, expected.exposure.country_all],
     ];
     for (const [ours, theirs] of pairs) {
       const mine = new Map(ours.map((r) => [r.bucket, r]));
@@ -162,6 +163,7 @@ describe.skipIf(!hasDb)('report parity', () => {
         expect(Math.abs(m!.pct - r.pct)).toBeLessThanOrEqual(FRACTION_TOLERANCE);
       }
     }
+    expect(got.exposure.regionOfCountry).toEqual(expected.exposure.region_of_country);
     expect(Math.abs(got.exposure.equityValue - expected.exposure.equity_value))
       .toBeLessThanOrEqual(EUR_TOLERANCE);
   });
@@ -212,6 +214,23 @@ describe.skipIf(!hasDb)('report parity', () => {
     expect(got.synced.map((s: any) => [s.accountId, s.key]))
       .toEqual(want.synced.map((s: any) => [s.account_id, s.key]));
     got.synced.forEach((s: any, i: number) => pointsMatch(s.points, want.synced[i].points, EUR_TOLERANCE));
+  });
+
+  it('agrees on the correlation matrix, cell by cell', async () => {
+    const got = (await get()).correlation;
+    const want = expected.correlation;
+    expect(got.lines.map((l: any) => l.isin)).toEqual(want.lines.map((l: any) => l.isin));
+    expect(got.windows.map((w: any) => w.key)).toEqual(want.windows.map((w: any) => w.key));
+    got.windows.forEach((w: any, k: number) => {
+      const o = want.windows[k];
+      expect(w.samples).toBe(o.samples);
+      expect(w.obs).toEqual(o.obs);
+      w.matrix.forEach((row: (number | null)[], i: number) => row.forEach((v, j) => {
+        const e = o.matrix[i][j];
+        if (e === null) expect(v).toBeNull();
+        else expect(Math.abs((v as number) - e)).toBeLessThanOrEqual(1e-9);
+      }));
+    });
   });
 
   it('agrees that a closed account left the perimeter', async () => {

@@ -53,6 +53,17 @@ export interface TimeseriesDto {
             points: [string, number][] }[];
 }
 
+/**
+ * Correlation of the WEEKLY returns between the lines that have a price history. `matrix[i][j]` pairs
+ * `lines[i]` and `lines[j]`; null = fewer than `minObs` weeks in common, or a constant series.
+ * `obs` = number of weeks the coefficient rests on.
+ */
+export interface CorrelationDto {
+  stepDays: number; minObs: number;
+  lines: { isin: string; name: string }[];
+  windows: { key: string; label: string; samples: number; matrix: (number | null)[][]; obs: number[][] }[];
+}
+
 export interface PositionDto {
   key: string; accountId: string; accountName: string; envelope: Envelope;
   institution: string; isin: string | null; name: string; kind: HoldingKind;
@@ -86,6 +97,10 @@ export interface ReportDto {
   exposure: {
     totalValue: number; equityValue: number;
     assetClass: BucketRow[]; region: BucketRow[]; country: BucketRow[]; sector: BucketRow[];
+    /** Every country (the head of `country` plus the ones folded into "Other (tail)"). */
+    countryAll: BucketRow[];
+    /** Country -> region, as defined in pfa/taxonomy.py. */
+    regionOfCountry: Record<string, string>;
     coverage: { geoPct: number; sectorPct: number };
   };
   driftVsTargets: Partial<Record<Dimension, { bucket: string; target: number; actual: number;
@@ -99,6 +114,7 @@ export interface ReportDto {
   receivables: ReceivablesDto;
   history: { asOf: string; total: number }[];
   timeseries: TimeseriesDto;
+  correlation: CorrelationDto;
 }
 
 /** One row of a fund's own composition: weight in the fund, and euros that represents for me. */

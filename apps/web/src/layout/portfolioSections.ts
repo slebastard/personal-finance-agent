@@ -1,7 +1,6 @@
-/** The three sections of the Patrimoine page: one definition for the page, the side rail and the routes. */
+/** The sections of the Patrimoine page: one definition for the page, the side rail and the routes. */
 export const PORTFOLIO_SECTIONS = [
   { id: 'resume', label: 'Résumé du patrimoine' },
-  { id: 'lignes', label: 'Détail lignes' },
   { id: 'societes', label: 'Sociétés derrière mes fonds' },
 ] as const;
 

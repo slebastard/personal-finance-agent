@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { eur, pct, signCls } from '../api/format';
 
-export const Card = ({ title, caption, children, wide }:
-  { title?: string; caption?: ReactNode; children: ReactNode; wide?: boolean }) => (
-  <div className="card" style={wide ? { gridColumn: '1 / -1' } : undefined}>
+export const Card = ({ title, caption, children, wide, className }:
+  { title?: string; caption?: ReactNode; children: ReactNode; wide?: boolean; className?: string }) => (
+  <div className={className ? `card ${className}` : 'card'} style={wide ? { gridColumn: '1 / -1' } : undefined}>
     {title && <h2>{title}</h2>}
     {caption && <p className="cap">{caption}</p>}
     {children}
@@ -20,9 +20,9 @@ export const Tile = ({ label, value, delta, cls }:
 );
 
 /** Every chart has a table twin: a tooltip must enhance a value, never be the only way to read it. */
-export const TableTwin = ({ rows, head, summary = 'Tableau' }:
-  { head: string[]; rows: (ReactNode)[][]; summary?: string }) => (
-  <details>
+export const TableTwin = ({ rows, head, summary = 'Tableau', open }:
+  { head: string[]; rows: (ReactNode)[][]; summary?: string; open?: boolean }) => (
+  <details open={open}>
     <summary>{summary}</summary>
     <table className="tbl">
       <thead><tr>{head.map((h, i) => (

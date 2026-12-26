@@ -44,6 +44,10 @@ export class Taxonomy {
     return ((this.t['region_of_country'] ?? {}) as Record<string, string>)[c] ?? 'Other';
   }
 
+  get regionOfCountryTable(): Record<string, string> {
+    return { ...((this.t['region_of_country'] ?? {}) as Record<string, string>) };
+  }
+
   get regions(): string[] { return (this.t['regions'] ?? []) as string[]; }
   get gics(): string[] { return (this.t['gics'] ?? []) as string[]; }
 }

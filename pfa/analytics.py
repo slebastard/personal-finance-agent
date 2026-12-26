@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 from collections import defaultdict
 
 from . import PROFILE, rules, taxonomy
@@ -277,6 +278,72 @@ def timeseries(con, as_of: str) -> dict:
     return {"base_date": TS_BASE_DATE, "market": market, "synced": synced}
 
 
+CORR_STEP_DAYS = 7              # returns are WEEKLY: calendar-daily series are forward-filled on week-ends
+CORR_MIN_OBS = 20               # fewer common weekly returns than this: no coefficient (null), never a guess
+CORR_WINDOWS = (("1y", "1 an", 364), ("all", "Tout l'historique", None))
+
+
+def _pearson(xs: list[float], ys: list[float]) -> float | None:
+    """Pearson coefficient; None when a series is constant (no variance, no correlation)."""
+    n = len(xs)
+    if n < 2:
+        return None
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    syy = sum((y - my) ** 2 for y in ys)
+    if sxx <= 0 or syy <= 0:
+        return None
+    sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    return min(1.0, max(-1.0, sxy / math.sqrt(sxx * syy)))
+
+
+def corr_matrix(prices: dict[str, list[tuple[str, float]]], as_of: str, window_days: int | None) -> dict:
+    """Correlation of the WEEKLY returns of every pair of lines over a window ending at `as_of`.
+
+    Prices are correlated through their returns, never their levels: two rising curves look
+    correlated whatever they have in common. Weeks are sampled every 7 days back from `as_of`, so all
+    lines share the same dates; each pair uses the weeks where both have a return.
+    """
+    isins = list(prices)
+    end = dt.date.fromisoformat(as_of)
+    floor = (end - dt.timedelta(days=window_days) if window_days is not None
+             else dt.date.fromisoformat(min(s[0][0] for s in prices.values())) if prices else end)
+    dates, d = [], end
+    while d >= floor:
+        dates.append(d.isoformat())
+        d -= dt.timedelta(days=CORR_STEP_DAYS)
+    rets: dict[str, dict[int, float]] = {}
+    for isin, series in prices.items():
+        px = [_price_on(series, day) for day in dates]
+        rets[isin] = {k: px[k][1] / px[k + 1][1] - 1 for k in range(len(dates) - 1)
+                      if px[k] and px[k + 1] and px[k + 1][1] != 0}
+    n = len(isins)
+    matrix: list[list[float | None]] = [[None] * n for _ in range(n)]
+    obs = [[0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(n):
+            ks = sorted(set(rets[isins[i]]) & set(rets[isins[j]]))
+            obs[i][j] = len(ks)
+            if len(ks) >= CORR_MIN_OBS:
+                matrix[i][j] = _pearson([rets[isins[i]][k] for k in ks], [rets[isins[j]][k] for k in ks])
+    return {"samples": max(len(dates) - 1, 0), "matrix": matrix, "obs": obs}
+
+
+def correlation(con, as_of: str) -> dict:
+    """Weekly-return correlation between the lines that have a price history (the chart's `market` set)."""
+    market = timeseries(con, as_of)["market"]
+    prices: dict[str, list[tuple[str, float]]] = {m["isin"]: [] for m in market}
+    for r in con.execute("SELECT isin, date, close FROM price_history WHERE date<=? ORDER BY date", (as_of,)):
+        if r["isin"] in prices:
+            prices[r["isin"]].append((r["date"], r["close"]))
+    return {
+        "step_days": CORR_STEP_DAYS, "min_obs": CORR_MIN_OBS,
+        "lines": [{"isin": m["isin"], "name": m["name"]} for m in market],
+        "windows": [{"key": key, "label": label, **corr_matrix(prices, as_of, days)}
+                    for key, label, days in CORR_WINDOWS],
+    }
+
+
 def price_series(con, isin: str, as_of: str) -> list[list]:
     """Daily closes stored for one ISIN, up to `as_of` (the instrument page's unit-price curve)."""
     return [[r["date"], r["close"]] for r in con.execute(
@@ -384,6 +451,10 @@ def exposure(con, as_of: str) -> dict:
         "asset_class": _rows(asset, total),
         "region": _rows(dims["region"], risky_total, taxonomy.REGIONS),
         "country": head,
+        # every country, no "Other (tail)" fold: the world map needs the countries the head hides
+        "country_all": country_rows,
+        # country -> region table, so the map can shade a whole region (served as-is, never redeclared)
+        "region_of_country": dict(taxonomy._REGION_OF),
         "sector": _rows(dims["sector"], risky_total, taxonomy.GICS),
         "data_gaps": {
             "asset_class_assumed": assumed_ac,
@@ -791,5 +862,6 @@ def report(con, as_of: str | None = None) -> dict:
         "envelope_checks": envelope_checks(con, as_of),
         "history": history(con),
         "timeseries": timeseries(con, as_of),
+        "correlation": correlation(con, as_of),
         "rules_verified_on": rules.VERIFIED_ON,
     }

@@ -7,6 +7,7 @@ import { ReferenceService } from '../reference/reference.service';
 import { Taxonomy } from './taxonomy';
 import { lineVariations, type Series } from './variations';
 import { buildTimeseries } from './timeseries';
+import { buildCorrelation } from './correlation';
 import { round2, share } from '../common/money';
 import { notFound } from '../common/http-error.filter';
 
@@ -160,6 +161,8 @@ export class ReportService {
       assetClass: this.rows(asset, total),
       region: this.rows(dims.region, equity, this.tax.regions),
       country: head,
+      countryAll: countryRows,
+      regionOfCountry: this.tax.regionOfCountryTable,
       sector: this.rows(dims.sector, equity, this.tax.gics),
       coverage: {
         geoPct: equity ? 1 - (dims.region[UNCLASSIFIED] ?? 0) / equity : 1,
@@ -398,6 +401,7 @@ export class ReportService {
     const exposure = this.exposure(asOf);
     const prevTotal = previous ? this.repo.snapshotTotal(previous) : null;
     const variations = this.variations(asOf);
+    const timeseries = this.timeseries(asOf);
     const positions = this.positions(asOf).map(({ breakdowns, ...p }) => (
       { ...p, variations: variations.get(`${p.accountId}\u0000${p.key}`) ?? null }));
 
@@ -421,7 +425,8 @@ export class ReportService {
       perimeterChanges: this.perimeterChanges(asOf, previous),
       receivables: this.receivables(asOf, exposure.totalValue),
       history: this.repo.history().map((h) => ({ asOf: h.as_of, total: h.total_value })),
-      timeseries: this.timeseries(asOf),
+      timeseries,
+      correlation: buildCorrelation(asOf, timeseries.market, this.repo.priceHistory(asOf)),
     };
   }
 }
